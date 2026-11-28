@@ -844,7 +844,7 @@
   // ==========================================================================================
   // WCCD Watershed Monitoring – build B1 (read-only)
   // ==========================================================================================
-  const BUILD = "B29", BUILD_DATE = "19 Nov 2026";
+  const BUILD = "B30", BUILD_DATE = "27 Nov 2026";
   const CFG = {
     clientId: "T7mlirNaWVfvD6Ua",                     // public OAuth Client ID of the "WCCD Water Monitor" credentials item (never the secret); redirect https://ayad65.github.io/wccd-watermonitor/
     portalUrl: "https://clarion.maps.arcgis.com",
@@ -2966,6 +2966,7 @@
   // HBI colours brightened for the dark background (same bands as RATE)
   const DRATE = [[3.75, "Excellent", "#3BB2D0"], [4.25, "Very good", "#39C27F"], [5.00, "Good", "#7CCB4A"], [5.75, "Fair", "#F2B33D"], [6.50, "Fairly poor", "#F07E3A"], [7.25, "Poor", "#E5484D"], [10, "Very poor", "#B0306A"]];
   const drating = (v) => v == null ? null : DRATE.find((r) => v <= r[0]);
+  let startDash = !/^#\/(?!dash)[a-z]/.test(location.hash);   // B30: opened without an explicit classic page → dashboard
   const VIEW_KEY = "wccdView";   // which interface opens next time ("dash" or "classic"); a convenience only
   const viewPref = () => { try { return localStorage.getItem(VIEW_KEY); } catch { return null; } };
   const setViewPref = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private window: fine */ } };
@@ -4736,9 +4737,10 @@
     if (!document.body.classList.contains("dashmode")) return;
     dashMapFree(); drpRestore(); dedit = null; dash.lastSub = null; document.body.classList.remove("dashmode"); $("dash").hidden = true; $("dash").innerHTML = ""; document.title = "WCCD Watershed Monitoring";
   }
-  // Opening the app: go straight to the dashboard when the address asks for it, or when it was the last interface used.
-  if (/^#\/dash/.test(location.hash) || ((!location.hash || location.hash === "#/" || location.hash === "#") && viewPref() === "dash")) {
-    if (!/^#\/dash/.test(location.hash)) history.replaceState(null, "", "#/dash");
+  // Opening the app (B30): the dashboard is the default for everyone. Only an explicit classic page address (owner) opens the classic view.
+  // A sign-in return (#access_token=…) is left for the SDK to read; route() moves it to the dashboard once the data has loaded.
+  if (/^#\/dash/.test(location.hash) || startDash) {
+    if (!location.hash || location.hash === "#/" || location.hash === "#") history.replaceState(null, "", "#/dash");
     document.body.classList.add("dashmode"); $("dash").hidden = false; $("dash").innerHTML = `<div class="load"><i></i>Signing in and reading the survey layers…</div>`;
   }
 
@@ -4747,6 +4749,8 @@
   let curRoute = "";
   function route() {
     const parts = location.hash.replace(/^#\/?/, "").split("/"), r = parts[0] || "home";
+    if (startDash && r !== "dash") { if (svc.pre) { startDash = false; location.replace("#/dash"); } return; }   // B30: the dashboard opens first
+    if (r === "dash") startDash = false;
     if (r !== "dash" && svc.pre && !isOwner()) { location.replace(r === "help" ? "#/dash/help" : "#/dash"); return; }   // B28: the classic view is for the owner only
     const prevRoute = curRoute; curRoute = r;
     if (prevRoute !== r && r === "explore") exReset();   // arriving from another page
