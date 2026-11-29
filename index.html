@@ -855,7 +855,7 @@
   // ==========================================================================================
   // WCCD Watershed Monitoring – build B1 (read-only)
   // ==========================================================================================
-  const BUILD = "B32", BUILD_DATE = "28 Nov 2026";
+  const BUILD = "B33", BUILD_DATE = "28 Nov 2026";
   const CFG = {
     clientId: "T7mlirNaWVfvD6Ua",                     // public OAuth Client ID of the "WCCD Water Monitor" credentials item (never the secret); redirect https://ayad65.github.io/wccd-watermonitor/
     portalUrl: "https://clarion.maps.arcgis.com",
@@ -1006,13 +1006,19 @@
     const [sig, pre, post, lab] = await Promise.all([liveSig().catch(() => null), ...["pre", "post", "lab"].map(loadService)]);   // B32: the "last edited" stamp, read with the data
     svc = { pre, post, lab };
     model = buildModel();
-    live.sig = sig; live.pending = false; liveBar();
+    live.sig = sig; live.pending = false; live.goneNow = null; liveBar();
     if (!live.timer) live.timer = setInterval(liveCheck, LIVE_MS);
   }
 
   // ---------------- B32: changes made elsewhere (another browser or account, Survey123) ----------------
   // A tiny request per survey (when each layer was last edited); the data is re-read only when that changed.
-  const LIVE_MS = 60000, live = { sig: null, busy: false, pending: false, timer: null, okT: null };
+  const LIVE_MS = 60000, live = { sig: null, busy: false, pending: false, timer: null, okT: null, gone: null, goneNow: null };
+  const siteInView = () => { const m = location.hash.match(/^#\/dash\/site\/([^/]+)/); return m ? decodeURIComponent(m[1]) : null; };
+  async function liveGoneCheck() {   // B33: is the site on screen still in the surveys? (one count request, only while editing)
+    const sid = siteInView(), M = sid && svc.pre && svc.pre.byName ? svc.pre.byName[MAIN.pre] : null, pf = M && (M.fields.projectid || M.fields.project_id);
+    if (!pf) return null;
+    try { const r = await getJson(M.url + "/query", { where: `${pf} = '${sq(sid)}'`, returnCountOnly: true }); return r.count === 0 ? sid : null; } catch (e) { return null; }
+  }
   async function liveSig() {
     const parts = [];
     for (const k of ["pre", "post", "lab"]) {
@@ -1041,12 +1047,14 @@
     if (!el) { el = document.createElement("div"); el.id = "liveBar"; el.setAttribute("role", "status"); document.body.appendChild(el); }
     clearTimeout(live.okT);
     if (ok) { el.className = "dlive ok"; el.innerHTML = `<span>✓ <b>Updated</b> with changes made elsewhere · ${new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</span>`; live.okT = setTimeout(() => { if (!live.pending) liveBar(); }, 5000); return; }
+    if (live.goneNow) { el.className = "dlive"; el.innerHTML = `<span>⚠ <b>Site ${esc(live.goneNow)} was deleted, or its ID was changed,</b> in another browser or account · your changes can't be saved</span><button type="button" id="liveBack">Back to Monitoring sites</button>`;
+      $("liveBack").onclick = () => { dedit = null; closeTool(); live.gone = live.goneNow; location.hash = "#/dash/sites"; }; return; }
     el.className = "dlive"; el.innerHTML = `<span>⟳ <b>Someone else changed the data</b> · it refreshes after you save or leave this page</span><button type="button" id="liveNow">Refresh now</button>`;
     $("liveNow").onclick = () => { if (dashDirty() && !confirm("You have unsaved changes on this page. Refreshing now discards them. Refresh anyway?")) return; dedit = null; closeTool(); liveReload(); };
   }
   async function liveReload() {
-    live.busy = true; const y = window.scrollY;
-    try { await loadAll(); route(); window.scrollTo(0, y); liveBar(true); }
+    live.busy = true; const y = window.scrollY, sid0 = siteInView();
+    try { await loadAll(); if (sid0 && !model.some((x) => x.id === sid0)) live.gone = sid0; route(); window.scrollTo(0, y); liveBar(true); }
     catch (e) { live.pending = true; liveBar(); }
     live.busy = false;
   }
@@ -1056,7 +1064,7 @@
     try { const sig = await liveSig(); const a = sig.split("|"), b = live.sig.split("|"); changed = a.some((x, i) => x !== b[i] && !/:\?$/.test(x) && !/:\?$/.test(b[i] || "")); } catch (e) { /* network hiccup: try again next time */ }
     live.busy = false;
     if (!changed && !live.pending) return;
-    if (liveBusy()) { live.pending = true; liveBar(); } else await liveReload();
+    if (liveBusy()) { live.pending = true; live.goneNow = await liveGoneCheck(); liveBar(); } else await liveReload();
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) liveCheck(); });
   addEventListener("hashchange", () => { if (live.pending) setTimeout(liveCheck, 400); });
@@ -3440,7 +3448,7 @@
   }
   function dashSite(id, tab) {
     const a = model.find((x) => x.id === id);
-    if (!a) { $("dash").innerHTML = `${drail("home")}<main class="dsp-main"><a class="dsp-back" href="#/dash/sites">← Monitoring sites</a><div class="card" style="margin-top:12px">No site “${esc(id)}” was found.</div></main>`; dashWire(); return; }
+    if (!a) { $("dash").innerHTML = `${drail("home")}<main class="dsp-main"><a class="dsp-back" href="#/dash/sites">← Monitoring sites</a><div class="card" style="margin-top:12px">${live.gone === id ? `Site <b>${esc(id)}</b> was deleted, or its ID was changed, in another browser or account.<div style="margin-top:10px"><a class="dbtn acc" href="#/dash/sites">Back to Monitoring sites</a></div>` : `No site “${esc(id)}” was found.`}</div></main>`; dashWire(); return; }
     if (!DTABS.some((t) => t[0] === tab)) tab = "overview";
     const nFiles = ["pre", "post"].reduce((t, ph) => t + (a[ph] ? a[ph].files.length : 0), 0);
     const mapKeys = SKEYS.filter((k) => smp(a, k));   // B20: the site Map tab is the Explore map with every sample
