@@ -483,6 +483,9 @@
   .dlock-ask ul{margin:6px 0 10px 18px;padding:0;line-height:1.55;color:#5A4500} .dlock-ask .b{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
   .dlock-ask button{border-radius:999px;padding:7px 14px;font:inherit;font-size:13px;cursor:pointer;border:1px solid #C9B27A;background:#fff;color:#3A2C00} .dlock-ask button.go{background:#F2B33D;border-color:#F2B33D;color:#0B0F0C;font-weight:700}
   .dlk-off{opacity:.6;cursor:default;border-style:dashed !important}
+  .dlive{position:fixed;top:12px;right:16px;z-index:9000;display:flex;align-items:center;gap:10px;padding:9px 10px 9px 14px;border-radius:12px;background:#1D2620;border:1px solid #F2B33D;color:#F7D58A;font:13px/1.35 "Public Sans",system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:calc(100vw - 32px)}
+  .dlive b{color:#F2B33D} .dlive button{flex:none;border-radius:999px;padding:6px 13px;font:inherit;font-weight:700;cursor:pointer;background:#F2B33D;border:1px solid #F2B33D;color:#0B0F0C;white-space:nowrap}
+  .dlive.ok{border-color:rgba(200,227,90,.55);color:#EEF3E9} .dlive.ok b{color:#C8E35A}
   .dsave.danger{border-color:#E5484D;box-shadow:0 0 0 4px rgba(229,72,77,.18),0 -6px 20px rgba(0,0,0,.22)} .dsave.danger .dsave-st{color:#B3261E}
   .dash .dsave .btnd{background:#C2281E;border:1px solid #C2281E;color:#fff;border-radius:999px;padding:8px 16px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer} .dash .dsave .btnd:disabled{opacity:.45;cursor:default}
   @media (max-width:1100px){ .dfx-grid{grid-template-columns:minmax(0,1fr)} .dfx-list{position:static} .dfx-aside{display:none} }
@@ -852,7 +855,7 @@
   // ==========================================================================================
   // WCCD Watershed Monitoring – build B1 (read-only)
   // ==========================================================================================
-  const BUILD = "B31", BUILD_DATE = "28 Nov 2026";
+  const BUILD = "B32", BUILD_DATE = "28 Nov 2026";
   const CFG = {
     clientId: "T7mlirNaWVfvD6Ua",                     // public OAuth Client ID of the "WCCD Water Monitor" credentials item (never the secret); redirect https://ayad65.github.io/wccd-watermonitor/
     portalUrl: "https://clarion.maps.arcgis.com",
@@ -1000,10 +1003,63 @@
   const has = (L, name) => !!L.fields[name.toLowerCase()];
 
   async function loadAll() {
-    const [pre, post, lab] = await Promise.all(["pre", "post", "lab"].map(loadService));
+    const [sig, pre, post, lab] = await Promise.all([liveSig().catch(() => null), ...["pre", "post", "lab"].map(loadService)]);   // B32: the "last edited" stamp, read with the data
     svc = { pre, post, lab };
     model = buildModel();
+    live.sig = sig; live.pending = false; liveBar();
+    if (!live.timer) live.timer = setInterval(liveCheck, LIVE_MS);
   }
+
+  // ---------------- B32: changes made elsewhere (another browser or account, Survey123) ----------------
+  // A tiny request per survey (when each layer was last edited); the data is re-read only when that changed.
+  const LIVE_MS = 60000, live = { sig: null, busy: false, pending: false, timer: null, okT: null };
+  async function liveSig() {
+    const parts = [];
+    for (const k of ["pre", "post", "lab"]) {
+      try {
+        const r = await getJson(CFG.services[k] + "/layers"), ls = [...(r.layers || []), ...(r.tables || [])];
+        const st = ls.map((l) => { const e = l.editingInfo || {}; return e.dataLastEditDate || e.lastEditDate || ""; });
+        if (st.some(Boolean)) { parts.push(k + ":" + ls.map((l, i) => l.id + "=" + st[i]).join(",")); continue; }
+        // no edit stamps on this service: count and newest edit of the main layer instead
+        const M = svc[k] && svc[k].byName ? svc[k].byName[MAIN[k]] : null, ed = M && (M.def.editFieldsInfo || {}).editDateField;
+        if (!M) { parts.push(k + ":?"); continue; }
+        const q = await getJson(M.url + "/query", { where: "1=1", outStatistics: JSON.stringify([{ statisticType: "count", onStatisticField: M.def.objectIdField, outStatisticFieldName: "n" }, ...(ed ? [{ statisticType: "max", onStatisticField: ed, outStatisticFieldName: "m" }] : [])]) });
+        const a = ((q.features || [])[0] || {}).attributes || {}; parts.push(k + ":" + (a.n ?? a.N ?? "") + "/" + (a.m ?? a.M ?? ""));
+      } catch (e) { parts.push(k + ":?"); }   // cannot tell for this survey now; the others still count
+    }
+    return parts.join("|");
+  }
+  function liveBusy() {   // true while the person has something unsaved or is on an editing page
+    if (!$("ovl").classList.contains("hidden")) return true;
+    if (!document.body.classList.contains("dashmode")) return !!(area && area.edit);
+    const p = location.hash.replace(/^#\/?/, "").split("/"), sub = p[1] || "";
+    return dashDirty() || Object.keys(dfst).length > 0 || ["new", "backup"].includes(sub) || (sub === "site" && ["edit", "fix", "startpost"].includes(p[3]));
+  }
+  function liveBar(ok) {
+    let el = $("liveBar");
+    if (!live.pending && !ok) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.id = "liveBar"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+    clearTimeout(live.okT);
+    if (ok) { el.className = "dlive ok"; el.innerHTML = `<span>✓ <b>Updated</b> with changes made elsewhere · ${new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</span>`; live.okT = setTimeout(() => { if (!live.pending) liveBar(); }, 5000); return; }
+    el.className = "dlive"; el.innerHTML = `<span>⟳ <b>Someone else changed the data</b> · it refreshes after you save or leave this page</span><button type="button" id="liveNow">Refresh now</button>`;
+    $("liveNow").onclick = () => { if (dashDirty() && !confirm("You have unsaved changes on this page. Refreshing now discards them. Refresh anyway?")) return; dedit = null; closeTool(); liveReload(); };
+  }
+  async function liveReload() {
+    live.busy = true; const y = window.scrollY;
+    try { await loadAll(); route(); window.scrollTo(0, y); liveBar(true); }
+    catch (e) { live.pending = true; liveBar(); }
+    live.busy = false;
+  }
+  async function liveCheck() {
+    if (live.busy || document.hidden || !portalUser || live.sig == null) return;
+    live.busy = true; let changed = false;
+    try { const sig = await liveSig(); const a = sig.split("|"), b = live.sig.split("|"); changed = a.some((x, i) => x !== b[i] && !/:\?$/.test(x) && !/:\?$/.test(b[i] || "")); } catch (e) { /* network hiccup: try again next time */ }
+    live.busy = false;
+    if (!changed && !live.pending) return;
+    if (liveBusy()) { live.pending = true; liveBar(); } else await liveReload();
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) liveCheck(); });
+  addEventListener("hashchange", () => { if (live.pending) setTimeout(liveCheck, 400); });
 
   // ---------------- the app's own calculations ----------------
   function sampleFrom(S, phaseKey, mainRow) {
@@ -4729,6 +4785,7 @@
         ["Open a site", "Click a site on the map, in the table, or on the Pre → Post chart."],
         ["The site page tabs", "<b>Overview</b> (rings, EPT, key lab tests, stages, flags and corrections), <b>Pre-construction</b> and <b>Post-construction</b> (the two sample cards and the lab results), <b>Map</b> and <b>Files</b>."],
         ["Groups with no organisms", "On the Pre and Post tabs they are hidden; <b>Show groups with no organisms</b> shows them, faded. The app remembers your choice."],
+        ["Changes made elsewhere", "Every minute, and when you come back to the browser tab, the app checks whether anyone changed the data (in another browser, another account or Survey123). If so, the page updates by itself and a green “Updated” note shows for a moment. While you are editing or have unsaved changes, an amber “Someone else changed the data” line shows instead; it refreshes once you save or leave the page, or click <b>Refresh now</b>."],
         ["Complete sites are locked", "When all 6 stages are entered, the site is <b>Complete</b> and locked (🔒 on the site page and in the progress table): the edit buttons, Corrections and Remove file are hidden, so the finished data can't change by accident. Reports and attaching files still work. To correct something, click <b>Unlock to correct…</b>, read the warning and click <b>Unlock this site</b>. It locks again when you leave the site, reload the page, or click <b>Lock it now</b>."]] },
     { k: "taxa", t: "Entering taxa counts", go: ["#/dash/sites", "Go to the sites"], intro: "Counts for one sample at a time, laid out by taxa group like the WCCD sheet. Nothing is stored until you review and confirm.",
       steps: [["Open the editor", "On a site page, open the Pre- or Post-construction tab and click <b>Edit taxa counts</b> on the downstream or upstream card."],
