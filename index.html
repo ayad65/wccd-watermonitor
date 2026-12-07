@@ -860,7 +860,7 @@
   // ==========================================================================================
   // WCCD Watershed Monitoring – build B1 (read-only)
   // ==========================================================================================
-  const BUILD = "B37", BUILD_DATE = "7 Dec 2026";
+  const BUILD = "B38", BUILD_DATE = "7 Dec 2026";
   const CFG = {
     clientId: "T7mlirNaWVfvD6Ua",                     // public OAuth Client ID of the "WCCD Water Monitor" credentials item (never the secret); redirect https://ayad65.github.io/wccd-watermonitor/
     portalUrl: "https://clarion.maps.arcgis.com",
@@ -4723,7 +4723,7 @@
   }
   // ---- the editor quick start: one white Letter page, opened in its own window ready to print ----
   const QUICK = [
-    ["Sign in and find the site", ["Open <b>ayad65.github.io/wccd-watermonitor</b> and sign in with your ArcGIS account.", "Click <b>Sites</b>, then the site on the map or in the table.", "Tabs: Overview · Pre-construction · Post-construction · Map · Files."]],
+    ["Sign in and find the site", ["Open <b>ayad65.github.io/wccd-watermonitor</b> and sign in with your ArcGIS account.", "Click <b>Sites</b>, then the site on the map or in the table.", "Tabs: Overview · Pre-construction · Post-construction · Map · Files.", "<b>👁 View only</b> = entered by someone else: view, print and export."]],
     ["Enter taxa counts", ["Pre or Post tab → <b>Edit taxa counts</b> on the downstream or upstream card.", "Pick a group on the left, type each count (or − / +). Leave it empty if none were found.", "A taxon not on the sheet: the <b>Other taxa</b> row (name, HILS, count)."]],
     ["Lab results and certificate", ["<b>Files</b> tab → drop the lab PDF, “Attach as: Lab certificate”.", "Pre or Post tab → <b>Edit lab results</b>; the certificate opens beside the form.", "Type “&lt;” or “&gt;” before a value at a reporting limit."]],
     ["Field readings, points, details", ["<b>Field readings</b>: pH, °C and µS/cm for each sample; leave empty if not measured.", "<b>Sample locations</b>: pick the point, click or drag it on the map, or type it.", "<b>Edit site details</b>: stream, site name, date sampled."]],
@@ -5077,8 +5077,9 @@
   const HELP = [
     { k: "start", t: "Getting around", go: ["#/dash", "Open the home page"], intro: "The home page shows the program at a glance; the large tiles below the curve open each part of the app.",
       steps: [["The tiles", "<b>Sites</b> (map and progress), <b>New site</b>, <b>Explore</b> (charts and comparisons) and <b>Reports</b> (print, PDF, Word, Excel)."],
-        ["The side menu", "Inside the app, the menu on the left has the same places, with <b>Help</b> at the bottom. On a phone it becomes a bar along the bottom of the screen."],
+        ["The side menu", "Inside the app, the menu on the left has the same places, with <b>Backup</b> and <b>Help</b> at the bottom. On a phone it becomes a bar along the bottom of the screen."],
         ["Going back", "Every page has a “←” link at the top left back to where you came from (the site, or the list of sites)."],
+        ["Researcher accounts", "They view and extract only: <b>Research</b> takes the place of New site, and there is no Backup page."],
         ["Signing out", "Use <b>Sign out</b> at the top right of the home page."]],
       ownerTip: "Administrator only: <b>Data check</b> and <b>Classic view</b> (the original layout of the same app, on the same data) sit at the bottom of the side menu. Other users don't see them, and the classic pages always send them back to the dashboard." },
     { k: "sites", t: "Sites and the site page", go: ["#/dash/sites", "Go to the sites"], intro: "Every site, its progress, and everything entered for it.",
@@ -5120,12 +5121,13 @@
     { k: "explore", t: "Explore", go: ["#/dash/explore", "Open Explore"], intro: "Charts and tables to look at the results; nothing here changes the data.",
       steps: [["Pick a site", "Choose the site at the top, and another one under <b>Compare with</b> to see them side by side."],
         ["The views", "<b>Summary</b>, <b>Taxa groups</b>, <b>Taxa browser</b>, <b>Table</b>, <b>Lab</b> and <b>Map</b>, as side tabs."],
-        ["Details", "Point at a bar, slice or point to see its values; click a slice to focus on it, and click again to reset."]] },
+        ["Details", "Point at a bar, slice or point to see its values; click a slice to focus on it, and click again to reset."],
+        ["Lab", "Pick a test to see its bars. A faded bar with a dashed edge is a limit (“&lt;” or “&gt;”), not an exact value. <b>Acidity</b> is often below 0, which means the sample is alkaline; its bars hang below the zero line. In the table, ▲ means the Post value is higher than Pre and ▼ lower; that alone doesn't say better or worse."]] },
     { k: "research", research: true, t: "Research", go: ["#/dash/research", "Open Research"], intro: "Summaries, maps, tables and files across all sites, for the WCCD Researchers group and the administrator. Nothing here changes the data.",
       steps: [["Filter", "Site, stream, stage (Pre / Post), position and sampling dates apply to every tab. <b>Taxa group</b> applies to the taxa counts and the taxa chart. <b>Clear the filters</b> shows everything again. Test sites are left out."],
         ["The tabs", "<b>Summary</b>, <b>Map</b>, <b>Table</b> (samples, taxa counts or lab results; click a heading to sort), <b>Charts</b> and <b>Export</b>."],
         ["Excel, CSV and GeoJSON", "On <b>Export</b>, tick what to include and click a format. These files hold the filtered data. Excel and CSV come with a column guide and a note of the date and the filters used."],
-        ["File geodatabases", "The three surveys exactly as stored, with their attached files, in one zip file. Unzip it, then open them in ArcGIS Pro. The filters don't apply, and test sites are included."],
+        ["File geodatabases", "The three surveys exactly as stored, with their attached files, in one zip file. Unzip it, then open them in ArcGIS Pro. The filters don't apply, and test sites are included. If a survey could not be exported, the message says which one and the file name ends in “_incomplete”."],
         ["Lab limits", "A result such as “&gt;2420” is saved as “&gt;” in the Limit column and 2420 in the Value column."]],
       tip: "Researcher accounts can open Sites, Explore and Reports too, but cannot change anything." },
     { k: "reports", t: "Reports and printing", go: ["#/dash/reports", "Open Reports"], intro: "White Letter pages for one site, for printing, PDF, Word or Excel.",
@@ -5135,7 +5137,7 @@
         ["Word and Excel", "<b>Word</b> saves the report as a document you can edit; <b>Excel</b> saves its tables."]],
       tip: "<b>Show taxa with no count</b> adds the empty groups and taxa to the tables." },
     { k: "fix", t: "Corrections", go: ["#/dash/sites", "Go to the sites"], intro: "Fixes that change several records at once. Each shows exactly what will change before saving.",
-      steps: [["Open them", "On a site's Overview tab, click <b>Open corrections</b>. A badge shows when a tool needs attention. On a complete (locked) site, click <b>Unlock to correct…</b> first."],
+      steps: [["Open them", "On a site's Overview tab, click <b>Open corrections</b>. They work on sites you created; the administrator and data managers can use them on every site. A badge shows when a tool needs attention. On a complete (locked) site, click <b>Unlock to correct…</b> first."],
         ["Change the site ID", "Type the new ID; it replaces the old one in every record of the site."],
         ["Check the stream ID (COMID)", "Compares the stored Stream ID with the stream segment nearest the downstream point, and corrects the ones that differ."],
         ["Review “Other Taxa”", "Opens the taxa editor on the Other taxa row (name, HILS and count)."],
@@ -5147,7 +5149,7 @@
         ["Flags", "Anything that needs a look, such as a missing point, an ID that doesn't follow the 4 + 4 pattern, or a Stream ID shared by different streams. Open the site to fix it."]] },
     { k: "backup", t: "Backups", go: ["#/dash/backup", "Open Backup"], intro: "Copies of the data, so nothing is lost.",
       steps: [["Monthly copies in ArcGIS Online", "On the 1st of every month the “WCCD Water backup” notebook saves the three surveys as geodatabases in the folder <b>WCCD Water Backups</b> and keeps the newest six."],
-        ["Local backups after significant changes", "<b>Backup</b> (above Help in the side menu): <b>Download geodatabases</b> (one zip file, for ArcGIS Pro) and <b>Download full backup</b> (one file the app can restore a site from). Make one after new sites, a batch of counts or lab results, or any larger change."],
+        ["Local backups after significant changes", "<b>Backup</b> (above Help in the side menu): <b>Download geodatabases</b> (one zip file for ArcGIS Pro; a name ending in “_incomplete” means a survey is missing, so try again) and <b>Download full backup</b> (one file the app can restore a site from). Make one after new sites, a batch of counts or lab results, or any larger change."],
         ["The reminder", "When the data has changed since your last local backup from this computer, an amber line on the home page and after each save says so. It turns to “up to date” once you make a backup."]],
       ownerTip: "Administrator only: on the Backup page, <b>Restore</b> puts back a deleted site, or the deleted Post-construction stage of a site that has none, from a backup file (choose the file, pick the site, check, then Review and restore). Records keep their original IDs and the files are uploaded again." },
     { k: "calc", t: "How the figures are calculated", go: ["#/dash/explore", "Open Explore"], intro: "Every figure is calculated by the app from the counts; nothing is typed in by hand.",
