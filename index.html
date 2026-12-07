@@ -670,6 +670,11 @@
   .dxp.dk .dxtr{border-top-color:rgba(255,255,255,.07)} .dxp.dk .dxth{border-top-color:var(--line)} .dxp.dk .dxtc .tr{background:rgba(255,255,255,.07)}
   .dxp.dk .dxtr.z,.dxp.dk .dxd.empty>summary{color:#6E7D72} .dxp.dk .dxd>summary{background:rgba(200,227,90,.06)} .dxp.dk .dxd>summary:hover{background:rgba(200,227,90,.1)}
   .dxp.dk .dxd>summary .gn>span,.dxp.dk .dxp-head .gn>span{color:var(--ink)} .dxp.dk .dxtot{background:rgba(200,227,90,.12);color:var(--ink)}
+  .rsx-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px} .rsx-kpi .card{padding:12px 16px} .rsx-kpi .num{font-size:30px;font-weight:700;line-height:1.1}
+  .rsx-tw{overflow:auto;max-height:calc(100vh - 240px);padding:0 12px 8px} .rsx-t{width:100%;border-collapse:collapse;font-size:12.5px} .rsx-t th{position:sticky;top:0;background:#151C18;text-align:left;padding:0;z-index:1} .rsx-t th button{all:unset;cursor:pointer;display:block;padding:10px 8px;font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap} .rsx-t th button:focus-visible{outline:2px solid var(--acc)} .rsx-t td{padding:8px;border-top:1px solid rgba(255,255,255,.07);white-space:nowrap}
+  .rsx-sc{overflow-x:auto} .rsx-mapb{height:calc(100vh - 170px);min-height:420px} .rsx-maps{height:320px;min-height:0}
+  .rsx-o{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid rgba(255,255,255,.07)} .rsx-o>span,.rsx-o>label{flex:1;font-size:13.5px} .rsx-o small{display:block;color:var(--muted);font-size:12px;line-height:1.45} .rsx-o input{width:17px;height:17px;accent-color:#C8E35A}
+  @media (max-width:1000px){ .rsx-kpi{grid-template-columns:1fr 1fr} }
   .dx-mapwrap{height:calc(100vh - 190px)} .dx-minfo{position:absolute;left:14px;top:14px;z-index:5;width:290px;padding:12px 14px}
   .dx-mrow{display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid rgba(255,255,255,.08);font-size:13px} .dx-mrow span:first-of-type{flex:1;display:flex;flex-direction:column;line-height:1.15} .dx-mrow small{font-size:11px;color:var(--muted)}
   .dx-msize{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08);font-size:11px;color:var(--muted)} .dx-msize span{display:inline-flex;align-items:center;gap:4px}
@@ -855,7 +860,7 @@
   // ==========================================================================================
   // WCCD Watershed Monitoring – build B1 (read-only)
   // ==========================================================================================
-  const BUILD = "B34", BUILD_DATE = "7 Dec 2026";
+  const BUILD = "B35", BUILD_DATE = "7 Dec 2026";
   const CFG = {
     clientId: "T7mlirNaWVfvD6Ua",                     // public OAuth Client ID of the "WCCD Water Monitor" credentials item (never the secret); redirect https://ayad65.github.io/wccd-watermonitor/
     portalUrl: "https://clarion.maps.arcgis.com",
@@ -870,6 +875,7 @@
     testIds: ["asdfadsf"],                            // shown on Home with a "test" tag; left out of Explore and Reports
     idPattern: /^[A-Z]{4}\d{4}$/,                     // WCCD project ID: 4 letters + 4 digits (e.g. BRUR3699)
     admin: "yayad@pennwest.edu", adminName: "Yasser Ayad",
+    researchGroup: "ae9b6d950275414bbe874a2eafa91a82",   // B35: the ArcGIS group WCCD Researchers (its ID; the title may change)
     owners: ["yasserayad"]   // B28: ArcGIS usernames that see Classic view and Data check (owner's request)
   };
 
@@ -910,6 +916,31 @@
   let req, svc = {}, model = [], portalUser = null;
   const isOwner = () => !!portalUser && (CFG.owners || []).some((u) => u.toLowerCase() === String(portalUser.username || "").toLowerCase());
 
+  // ---------------- B35: researchers (view and extract only) ----------------
+  // member: in the WCCD Researchers group; only: a member who cannot open the form views, so the app reads the group's read-only research views and nothing can be saved.
+  const research = { member: false, only: false, first: false };
+  const canResearch = () => research.member || isOwner();
+  async function researchStart() {
+    if (isOwner()) return;
+    const rest = CFG.portalUrl + "/sharing/rest", gid = CFG.researchGroup;
+    try { const u = await getJson(`${rest}/community/users/${encodeURIComponent(portalUser.username)}`); research.member = (u.groups || []).some((g) => g.id === gid); }
+    catch (e) { console.warn("groups could not be read", mask(e.message || e)); return; }
+    if (!research.member) return;
+    // an editor who is also a researcher keeps the form views
+    try { const r = (await req(CFG.services.pre, { query: { f: "json" }, authMode: "no-prompt" })).data; if (r && !r.error) return; } catch (e) { /* no access: research views */ }
+    research.only = true; research.first = true;
+    const host = CFG.services.pre.split("/rest/services/")[0] + "/rest/services/", found = { pre: null, post: null, lab: null };
+    const c = await getJson(`${rest}/content/groups/${gid}`, { num: 100 }).catch(() => ({ items: [] }));
+    for (const it of c.items || []) {
+      const url = String(it.url || "").replace(/^http:/, "https:").replace(/\/+$/, ""); if (it.type !== "Feature Service" || !url.startsWith(host)) continue;   // only this organization's services
+      try { const info = await getJson(url), ls = [...(info.layers || []), ...(info.tables || [])];
+        for (const k of ["pre", "post", "lab"]) { const L = ls.find((l) => l.name === MAIN[k]); if (!L || found[k]) continue;
+          if (k === "lab") { const d = await getJson(url + "/" + L.id); if (!(d.fields || []).some((f) => f.name.toLowerCase() === labField("pre", "down", "EscherichiaColi").toLowerCase())) continue; }   // other surveys also have a layer named "survey"
+          found[k] = url; } } catch (e) { /* an item this account cannot open */ }
+    }
+    CFG.services = found;
+  }
+
   // ---------------- start-up: SDK, sign-in ----------------
   async function start() {
     if (/PASTE_CLIENT_ID/.test(CFG.clientId)) throw new Error("the app's sign-in Client ID has not been set yet (administrator: set CFG.clientId)");
@@ -928,6 +959,7 @@
     let sdk = "?"; try { const k = await $arcgis.import("@arcgis/core/kernel.js"); sdk = k.fullVersion || k.version || "?"; } catch { /* keep ? */ }
     $("aboutInfo").textContent = "Build " + BUILD + " (" + BUILD_DATE + ") · ArcGIS Maps SDK " + sdk + " · signed in as " + portal.user.username + ".";
     say("notice", '<span class="spin"></span>Reading the survey layers…');
+    await researchStart();   // B35
     await loadAll();
     // A view that hides other people's records would make sites silently disappear: say so on every page.
     const hidden = ["pre", "post", "lab"].filter((k) => { const M = svc[k].byName[MAIN[k]], ob = M && M.def.ownershipBasedAccessControlForFeatures; return !svc[k].error && ob && ob.allowOthersToQuery === false; });
@@ -960,7 +992,7 @@
     const base = CFG.services[key];
     const S = { key, base, byName: {}, missing: [], counts: {}, capabilities: "", error: null, step: "" };
     try {
-      S.step = "list the layers";
+      S.step = "list the layers"; if (!base) throw new Error("not authorized: no research view was found in the group");   // B35
       const info = await getJson(base);
       S.capabilities = info.capabilities || "";
       const all = [...(info.layers || []), ...(info.tables || [])];
@@ -988,7 +1020,8 @@
     } catch (err) {
       const m = mask(String((err && err.message) || err)), name = CFG.serviceNames[key];
       S.error = /do not have access|not authorized|permission|token required|\b(403|498|499)\b/i.test(m)
-        ? `This account is not allowed to open the ${name} survey's data. Check that its form view is shared with the WCCD Water Editors group.`
+        ? research.only ? `The ${name} research view could not be opened. Check that it is shared with the WCCD Researchers group.`
+        : `This account is not allowed to open the ${name} survey's data. Check that its form view is shared with the WCCD Water Editors group.`
         : /not supported/i.test(m)
         ? `The ${name} survey's form view does not allow reading records. In Survey123 this usually means "What can submitters do" is set to "Only add new records".`
         : `The ${name} survey's data could not be read.`;
@@ -1022,6 +1055,7 @@
   async function liveSig() {
     const parts = [];
     for (const k of ["pre", "post", "lab"]) {
+      if (!CFG.services[k]) { parts.push(k + ":?"); continue; }
       try {
         const r = await getJson(CFG.services[k] + "/layers"), ls = [...(r.layers || []), ...(r.tables || [])];
         const st = ls.map((l) => { const e = l.editingInfo || {}; return e.dataLastEditDate || e.lastEditDate || ""; });
@@ -3044,7 +3078,7 @@
   const VIEW_KEY = "wccdView";   // which interface opens next time ("dash" or "classic"); a convenience only
   const viewPref = () => { try { return localStorage.getItem(VIEW_KEY); } catch { return null; } };
   const setViewPref = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private window: fine */ } };
-  const DICON = { backup: "M12 3v12M7 10l5 5 5-5M5 21h14", home: "M3 11l9-8 9 8M5 10v10h14V10", plus: "M12 5v14M5 12h14", explore: "M9 4l-6 2v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
+  const DICON = { research: "M4 20h16M7 20v-7M12 20V5M17 20v-10", backup: "M12 3v12M7 10l5 5 5-5M5 21h14", home: "M3 11l9-8 9 8M5 10v10h14V10", plus: "M12 5v14M5 12h14", explore: "M9 4l-6 2v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
     report: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7", check: "M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11", back: "M10 6l-6 6 6 6M4 12h16",
     help: "M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9a2.5 2.5 0 015 .5c0 1.7-2.5 2-2.5 3.5M12 17h.01" };
   const dico = (k, col = "currentColor", s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${DICON[k]}"/></svg>`;
@@ -3097,6 +3131,7 @@
       ["#/dash/explore", "Explore", "Charts, taxa browser and comparisons", "6 views", "explore"],
       ["#/dash/reports", "Reports", "Print, PDF, Word and Excel", "White Letter pages per site", "report"],
       ["#/dash/check", "Data check", "Permissions, fields and totals", k.flags ? `${k.flags} flag${k.flags === 1 ? "" : "s"} to review` : "No flags on any site", "check"]].filter((t) => t[0] !== "#/dash/check" || isOwner());   // B28
+    if (research.only) tiles.splice(1, 1, ["#/dash/research", "Research", "Filter, chart, map and extract the data", "Excel, CSV, GeoJSON, geodatabase", "research"]);   // B35: in place of New site
     const curve = "M0,100 C260,10 420,150 700,60 C930,-10 1080,100 1280,30";
     const DLTINT = ["#C8E35A", "#7FD8C8", "#6FB7E6", "#F2B33D", "#EE8A5E"];   // B26: a distinct hue per tile, all from the app's palette (lime, sample teal, HBI sky blue, HBI amber, HBI coral)
     $("dash").innerHTML = `<div class="dl-hero"><div class="dl-photo"></div><div class="dl-tint"></div><div class="dl-shade"></div>
@@ -3110,7 +3145,7 @@
             <div class="dl-kick">STREAM ASSESSMENT · STAFF PORTAL</div>
             <h1 class="ttl dl-title">Watershed<br>Monitoring Program</h1>
             <p class="dl-lead">Pre- and post-construction assessments of District conservation projects: macroinvertebrate surveys, laboratory results, site records and reports.</p>
-            <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap"><a class="btnp" href="#/dash/sites">View monitoring sites</a><a class="btnp ghost" href="#/dash/new">Start a new site</a></div>${dBackupNag("hero")}</div>
+            <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap"><a class="btnp" href="#/dash/sites">View monitoring sites</a>${research.only ? '<a class="btnp ghost" href="#/dash/research">Open Research</a></div>' : `<a class="btnp ghost" href="#/dash/new">Start a new site</a></div>${dBackupNag("hero")}`}</div>
           <div class="dl-side">
             <div class="dl-sum" aria-label="Program summary, all sites">
               <div class="dl-rings">
@@ -3128,8 +3163,8 @@
     document.querySelectorAll("#dash [data-classic]").forEach((x) => x.addEventListener("click", () => setViewPref("classic")));
   }
   const drail = (on, drailOn = on) => `<nav class="drail" aria-label="Dashboard"><a class="logo" href="#/dash" title="Dashboard home"><img src="${DLOGO}" width="46" height="46" alt="Dashboard home"></a>
-    ${[["#/dash/sites", "home", "Sites"], ["#/dash/new", "plus", "New site"], ["#/dash/explore", "explore", "Explore"], ["#/dash/reports", "report", "Reports"]].map(([h, k, l]) => `<a href="${h}"${k === on ? ' class="on" aria-current="page"' : ""}>${dico(k)}<span>${l}</span></a>`).join("")}
-    <span class="grow"></span><a href="#/dash/backup"${drailOn === "backup" ? ' class="on" aria-current="page"' : ""} title="Make a local backup of the data">${dico("backup", "currentColor", 18)}<span>Backup</span></a><a href="#/dash/help"${drailOn === "help" ? ' class="on" aria-current="page"' : ""}>${dico("help", "currentColor", 18)}<span>Help</span></a>${isOwner() ? `<a href="#/dash/check"${on === "check" ? ' class="on" aria-current="page"' : ""} title="Data check (administrator only)">${dico("check", "currentColor", 18)}<span>Data check</span></a><a class="classic" href="#/" data-classic title="Classic view (administrator only)">${dico("back", "currentColor", 18)}<span>Classic<br>view</span></a>` : ""}</nav>`;
+    ${[...(research.only ? [["#/dash/research", "research", "Research"]] : []), ["#/dash/sites", "home", "Sites"], ...(research.only ? [] : [["#/dash/new", "plus", "New site"]]), ["#/dash/explore", "explore", "Explore"], ["#/dash/reports", "report", "Reports"], ...(canResearch() && !research.only ? [["#/dash/research", "research", "Research"]] : [])].map(([h, k, l]) => `<a href="${h}"${k === on ? ' class="on" aria-current="page"' : ""}>${dico(k)}<span>${l}</span></a>`).join("")}
+    <span class="grow"></span>${research.only ? "" : `<a href="#/dash/backup"${drailOn === "backup" ? ' class="on" aria-current="page"' : ""} title="Make a local backup of the data">${dico("backup", "currentColor", 18)}<span>Backup</span></a>`}<a href="#/dash/help"${drailOn === "help" ? ' class="on" aria-current="page"' : ""}>${dico("help", "currentColor", 18)}<span>Help</span></a>${isOwner() ? `<a href="#/dash/check"${on === "check" ? ' class="on" aria-current="page"' : ""} title="Data check (administrator only)">${dico("check", "currentColor", 18)}<span>Data check</span></a><a class="classic" href="#/" data-classic title="Classic view (administrator only)">${dico("back", "currentColor", 18)}<span>Classic<br>view</span></a>` : ""}</nav>`;
 
   function dashSites() {
     const k = dashStats(), all = model.filter((a) => a.pre || a.post || a.lab);
@@ -3484,9 +3519,10 @@
   const dlock = { id: null, ask: null };   // id: the site unlocked now (memory only, so a reload locks it again); ask: the site whose warning is open
   // B34: the form views let editors change only the records they created, so a site entered by someone else is view only here.
   const VIEWONLY = "entered by another user: view, print and export only";
-  const fullEdit = () => isOwner() || ((portalUser && portalUser.privileges) || []).includes("features:user:fullEdit");   // the role's "Edit with full control"
+  const fullEdit = () => !research.only && (isOwner() || ((portalUser && portalUser.privileges) || []).includes("features:user:fullEdit"));   // the role's "Edit with full control"
   const meLow = () => String((portalUser && portalUser.username) || "").trim().toLowerCase();
   function ownRow(L, row) {
+    if (research.only) return false;   // B35
     if (fullEdit()) return true;
     const f = L.def.editFieldsInfo && L.def.editFieldsInfo.creatorField;
     if (!f) return !Object.values(MAIN).includes(L.name);   // a sample or taxa table without a creator field follows its main record
@@ -3499,6 +3535,7 @@
   const guardPart = (a, ph) => { if (!partOwn(a, ph)) throw new Error(`the ${PH[ph]} record of ${a.id} was ${VIEWONLY}`); };
   const guardAll = (a, keys) => { if (!allOwn(a, keys)) throw new Error(`some records of ${a.id} were ${VIEWONLY}`); };
   function guardSave(changes) {   // every save passes here before anything is sent
+    if (research.only) throw new Error("researcher accounts can view and extract only. Nothing was saved");   // B35
     if (fullEdit()) return;
     const no = (what) => { throw new Error(`${what} was ${VIEWONLY}. Nothing was saved`); };
     const recs = model.flatMap((a) => { const r = siteRecords(a); return ["pre", "post", "lab"].flatMap((k) => r[k].map((x) => ({ ...x, a, k }))); });
@@ -3516,6 +3553,7 @@
   function dviewLine(a) {
     if (fullEdit()) return "";
     const line = (t, sub) => `<div class="dlock" role="status"><span class="ic" aria-hidden="true">👁</span><div class="tx"><b>${t}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;
+    if (research.only) return line("Researcher access: view and extract only");
     if (!siteOwn(a)) return line("E" + VIEWONLY.slice(1));
     if (allOwn(a)) return "";
     const parts = [!partOwn(a, "post") && "Post-construction", !partOwn(a, "lab") && "Lab results"].filter(Boolean);
@@ -4550,7 +4588,7 @@
         done.push(nm);
       } catch (err) { console.error(err); fails.push(`${nm} (${mask(err.message || err)})`); } }
     if (!fails.length) { markLocalBackup(); st.innerHTML = `<span class="ok">✓ Saved three geodatabases (${esc(done.join(", "))}) to your downloads.</span>`; dbkNagRefresh(); }
-    else st.innerHTML = `<span class="bad">Not saved: ${esc(fails.join("; "))}.</span>${done.length ? `<br>Saved: ${esc(done.join(", "))}.` : ""}<br><span class="muted">Geodatabase downloads need the layer's “Allow others to export to different formats” setting. The full backup file works without it, and the monthly notebook makes geodatabases in ArcGIS Online.</span>`;
+    else st.innerHTML = `<span class="bad">Not saved: ${esc(fails.join("; "))}.</span>${done.length ? `<br>Saved: ${esc(done.join(", "))}.` : ""}<br><span class="muted">Geodatabase downloads need the layer's “Allow others to export to different formats” setting. ${research.only ? "Excel, CSV and GeoJSON work without it." : "The full backup file works without it, and the monthly notebook makes geodatabases in ArcGIS Online."}</span>`;
     btn.disabled = false;
   }
   // The records of one site from a backup file, as new rows that keep their GlobalIDs (so samples and taxa rows stay linked).
@@ -4825,6 +4863,191 @@
     $("tCancel").onclick = closeTool;
     $("tGo").onclick = () => dashRunSave(() => createPlan(st, a), "post-construction record created; enter the downstream taxa next", editHash(a.id, "taxa", "post", "down"), () => { if (st === nw.post) nw.post = null; });
   }
+  // ---------------- B35: Research (#/dash/research/<tab>): filter, summarize and extract across all sites; read-only ----------------
+  const RSXV = [["sum", "Summary"], ["map", "Map"], ["table", "Table"], ["charts", "Charts"], ["export", "Export"]];
+  const RSX0 = () => ({ site: "", stream: "", pre: true, post: true, down: true, up: true, from: "", to: "", grp: "" });
+  const rsx = { view: "sum", f: RSX0(), rows: "samples", sort: null, dir: 1, chart: "avg", inc: { samples: true, taxa: true, lab: true, guide: true } };
+  const rsxStage = (x) => x.ph === "pre" ? "Pre-construction" : "Post-construction", rsxPos = (x) => SD[x.sd];
+  // One entry per stage and position that passes the filters; S is the macroinvertebrate sample (null when only lab results exist).
+  function rsxKeys() {
+    const f = rsx.f, out = [];
+    for (const a of dxSites()) { if ((f.site && a.id !== f.site) || (f.stream && String(a.stream || "") !== f.stream)) continue;
+      for (const k of SKEYS) { const [ph, sd] = k.split("_"), P = a[ph]; if (!P || !f[ph] || !f[sd]) continue;
+        const d = dayKey(P.date); if ((f.from && (!d || d < f.from)) || (f.to && (!d || d > f.to))) continue;
+        out.push({ a, k, ph, sd, P, S: smp(a, k) }); } }
+    return out;
+  }
+  const rsxGrp = (n) => GROUPS.find((g) => n >= g[2] && n <= g[3]);
+  const rsxNum = (v) => nb(v) || Number.isNaN(Number(v)) ? null : Number(v);
+  // Columns: [heading, value, type (t text, n number, d date), where (1 screen and file, 0 file only, 2 screen only), meaning, decimals]
+  const RSXB = [["Site ID", (x) => x.a.id, "t", 1, "WCCD project ID"], ["Stream", (x) => x.a.stream, "t", 1, "Stream name"], ["Stage", rsxStage, "t", 1, "Before (Pre) or after (Post) construction"], ["Position", rsxPos, "t", 1, "Downstream or upstream of the project"], ["Sampled", (x) => x.P.date, "d", 1, "Sampling date of the stage"]];
+  const RSXT = {
+    samples: { t: "Samples", sub: "One row per sample: site, stream, date, point, field readings, totals, EPT, Avg HILS and rating", rows: (ks) => ks.filter((x) => x.S),
+      cols: [...RSXB, ["Site name", (x) => x.a.site, "t", 0, "Site name entered in the survey"], ["Latitude", (x) => (geomPt(x.S.geom) || {}).lat, "n", 0, "Sample point, WGS84"], ["Longitude", (x) => (geomPt(x.S.geom) || {}).lon, "n", 0, "Sample point, WGS84"],
+        ["Field pH", (x) => rsxNum(x.S.field && x.S.field.ph), "n", 0, "Measured in the field"], ["Field temperature (°C)", (x) => rsxNum(x.S.field && x.S.field.temp), "n", 0, "Measured in the field"], ["Field conductivity (µS/cm)", (x) => rsxNum(x.S.field && x.S.field.cond), "n", 0, "Measured in the field"],
+        ["Organisms", (x) => x.S.calc.count, "n", 1, "Organisms counted, other taxon included"], ["Taxa", (x) => x.S.calc.taxa, "n", 1, "Taxa with a count"], ["EPT taxa", (x) => x.S.calc.ept, "n", 1, "Mayfly, stonefly and caddisfly families present, as on the WCCD sheet"],
+        ["Total index", (x) => x.S.calc.index, "n", 0, "Sum of count × HILS, rounded for each taxon"], ["Avg HILS", (x) => x.S.calc.avg == null ? null : Math.round(x.S.calc.avg * 1e4) / 1e4, "n", 1, "Total index ÷ organisms; lower is better water", 2],
+        ["Rating", (x) => (drating(x.S.calc.avg) || [])[1], "t", 1, "HBI band for Avg HILS (Hilsenhoff, 1988)"], ["E. coli", (x) => (labVal(x.a, x.ph, x.sd, "EscherichiaColi") || {}).txt, "t", 2, ""]] },
+    taxa: { t: "Taxa counts", sub: "One row per taxon and sample: group, taxon, HILS, count and index",
+      rows: (ks) => ks.filter((x) => x.S).flatMap((x) => { const f = rsx.f.grp, r = Object.entries(x.S.counts).filter(([n, c]) => c > 0 && (!f || rsxGrp(+n)[0] === f)).map(([n, c]) => ({ ...x, n: +n, g: GSHORT[rsxGrp(+n)[0]], name: TAXON[n - 1], h: HILS[n - 1], c, ept: isEPT(+n) }));
+        if (!f && x.S.other > 0) r.push({ ...x, n: null, g: "Other taxa", name: x.S.otherName || "Other taxon", h: x.S.otherHils || 0, c: x.S.other, ept: false }); return r; }),
+      cols: [...RSXB, ["Group", (x) => x.g, "t", 1, "Taxa group on the WCCD sheet"], ["Taxon no.", (x) => x.n, "n", 1, "Number on the WCCD sheet; empty for an other taxon"], ["Taxon", (x) => x.name, "t", 1, "Taxon name"], ["HILS", (x) => x.h, "n", 1, "Pollution tolerance, 0 (sensitive) to 10 (tolerant)"],
+        ["Count", (x) => x.c, "n", 1, "Organisms counted"], ["Index", (x) => Math.round(x.c * x.h), "n", 1, "Count × HILS, rounded"], ["EPT", (x) => x.ept ? "yes" : "no", "t", 1, "Counted as an EPT taxon on the WCCD sheet"]] },
+    lab: { t: "Lab results", sub: "One row per test and sample, with the unit; “<” and “>” limits in their own column",
+      rows: (ks) => ks.flatMap((x) => LABTESTS.map((t) => { const L = x.a.lab; if (!L) return null; const v = att(L.L, L.row, labField(x.ph, x.sd, t)); return nb(v) ? null : { ...x, t, v, p: att(L.L, L.row, labField(x.ph, x.sd, "Prefix" + PFXCODE[t])) || "" }; }).filter(Boolean)),
+      cols: [...RSXB, ["Test", (x) => LABNAMES[x.t], "t", 1, "Laboratory test (TDS = total dissolved solids, TSS = total suspended solids)"], ["Limit", (x) => x.p, "t", 1, "< below or > above the laboratory's limit; empty for a measured value"], ["Value", (x) => rsxNum(x.v), "n", 1, "Result, or the limit itself"], ["Unit", (x) => LABUNITS[x.t].replace("–", ""), "t", 1, "Unit of the value"]] }
+  };
+  function rsxFilterText() { const f = rsx.f, o = [f.site && "site " + f.site, f.stream && "stream " + f.stream, !f.post && "Pre only", !f.pre && "Post only", !f.up && "downstream only", !f.down && "upstream only", f.from && "sampled from " + f.from, f.to && "sampled to " + f.to, f.grp && "taxa group " + GSHORT[f.grp] + " (taxa counts only)"].filter(Boolean); return o.join("; ") || "none (all sites)"; }
+  const rsxFile = (t, ext) => `WCCD Water ${t} ${dayKey(Date.now())}.${ext}`;
+  const rsxAbout = (ks) => [["Source", "Washington County Conservation District, Watershed Monitoring"], ["Saved", new Date().toLocaleString("en-US")], ["Filters", rsxFilterText()], ["Samples", String(ks.filter((x) => x.S).length)], ["Calculated by", "WCCD Watershed Monitoring app, build " + BUILD]];
+
+  // ---- files, made in the browser ----
+  function rsxSave(name, blob) { const el = document.createElement("a"); el.href = URL.createObjectURL(blob); el.download = name; document.body.appendChild(el); el.click(); setTimeout(() => { URL.revokeObjectURL(el.href); el.remove(); }, 2000); }
+  const rsxCrcT = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  function rsxZip(files, type) {   // a zip without compression: [[name, text]]
+    const enc = new TextEncoder(), out = [], dir = []; let off = 0, dl = 0; const d = new Date(), tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (const [name, text] of files) { const n = enc.encode(name), b = enc.encode(text); let c = 0xFFFFFFFF; for (const x of b) c = rsxCrcT[(c ^ x) & 255] ^ (c >>> 8); c = (c ^ 0xFFFFFFFF) >>> 0;
+      const common = (v, p) => { v.setUint16(p, 20, true); v.setUint16(p + 2, 0x800, true); v.setUint16(p + 4, 0, true); v.setUint16(p + 6, tm, true); v.setUint16(p + 8, dt, true); v.setUint32(p + 10, c, true); v.setUint32(p + 14, b.length, true); v.setUint32(p + 18, b.length, true); v.setUint16(p + 22, n.length, true); };
+      const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034B50, true); common(h, 4); out.push(h.buffer, n, b);
+      const e = new DataView(new ArrayBuffer(46)); e.setUint32(0, 0x02014B50, true); e.setUint16(4, 20, true); common(e, 6); e.setUint32(42, off, true); dir.push(e.buffer, n); dl += 46 + n.length; off += 30 + n.length + b.length; }
+    const z = new DataView(new ArrayBuffer(22)); z.setUint32(0, 0x06054B50, true); z.setUint16(8, files.length, true); z.setUint16(10, files.length, true); z.setUint32(12, dl, true); z.setUint32(16, off, true);
+    return new Blob([...out, ...dir, z.buffer], { type });
+  }
+  const rsxCols = (k) => RSXT[k].cols.filter((c) => c[3] !== 2);
+  const rsxCsvCell = (v, t) => { if (nb(v)) return ""; let x = t === "d" ? dayKey(v) : String(v); if (t === "t" && /^[=+@\t\r]/.test(x)) x = "'" + x; return /[",\r\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  const rsxCsv = (cols, rows) => "﻿" + [cols.map((c) => rsxCsvCell(c[0], "t")).join(","), ...rows.map((r) => cols.map((c) => rsxCsvCell(c[1](r), c[2])).join(","))].join("\r\n") + "\r\n";
+  function rsxXlsx(sheets) {   // [{ name, cols, rows }]
+    const x = (v) => esc(String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")), day = (ms) => { const d = new Date(ms); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5) + 25569; };
+    const txt = (v, st = 0) => `<c t="inlineStr"${st ? ` s="${st}"` : ""}><is><t xml:space="preserve">${x(v)}</t></is></c>`, cell = (v, t) => nb(v) ? "<c/>" : t === "d" ? `<c s="2"><v>${day(v)}</v></c>` : t === "n" ? `<c><v>${Number(v)}</v></c>` : txt(v);
+    const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', NS = "http://schemas.openxmlformats.org/", MN = NS + "spreadsheetml/2006/main", RL = NS + "officeDocument/2006/relationships", PK = NS + "package/2006/";
+    return rsxZip([["[Content_Types].xml", `${X}<Types xmlns="${PK}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+      ["_rels/.rels", `${X}<Relationships xmlns="${PK}relationships"><Relationship Id="rId1" Type="${RL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ["xl/workbook.xml", `${X}<workbook xmlns="${MN}" xmlns:r="${RL}"><sheets>${sheets.map((s, i) => `<sheet name="${x(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`],
+      ["xl/_rels/workbook.xml.rels", `${X}<Relationships xmlns="${PK}relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${RL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="${RL}/styles" Target="styles.xml"/></Relationships>`],
+      ["xl/styles.xml", `${X}<styleSheet xmlns="${MN}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`],
+      ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, `${X}<worksheet xmlns="${MN}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.cols.map((c, j) => `<col min="${j + 1}" max="${j + 1}" width="${c[6] || Math.max(12, c[0].length + 2)}" customWidth="1"/>`).join("")}</cols><sheetData><row>${s.cols.map((c) => txt(c[0], 1)).join("")}</row>${s.rows.map((r) => `<row>${s.cols.map((c) => cell(c[1](r), c[2])).join("")}</row>`).join("")}</sheetData></worksheet>`])], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  }
+  function rsxParts(keys, guide) {
+    const ks = rsxKeys(), T = (h, i, w) => [h, (r) => r[i], "t", 1, "", 0, w];
+    return [...keys.map((k) => ({ name: RSXT[k].t, cols: rsxCols(k), rows: RSXT[k].rows(ks) })), ...(guide ? [{ name: "Column guide", cols: [T("Part", 0, 14), T("Column", 1, 28), T("Meaning", 2, 70)], rows: keys.flatMap((k) => rsxCols(k).map((c) => [RSXT[k].t, c[0], c[4]])) }] : []), { name: "About", cols: [T("About this file", 0, 18), T("", 1, 70)], rows: rsxAbout(ks) }];
+  }
+  function rsxGeo() {
+    const ks = rsxKeys(), cols = rsxCols("samples").filter((c) => !/itude$/.test(c[0])), features = RSXT.samples.rows(ks).map((x) => ({ x, g: geomPt(x.S.geom) })).filter((y) => y.g)
+      .map(({ x, g }) => ({ type: "Feature", geometry: { type: "Point", coordinates: [g.lon, g.lat] }, properties: Object.fromEntries(cols.map((c) => { const v = c[1](x); return [c[0], nb(v) ? null : c[2] === "d" ? dayKey(v) : v]; })) }));
+    return { type: "FeatureCollection", about: Object.fromEntries(rsxAbout(ks)), features };
+  }
+
+  // ---- the page ----
+  function dashResearch() {
+    const all = dxSites(), f = rsx.f, streams = [...new Set(all.map((a) => String(a.stream || "")).filter(Boolean))].sort(), opt = (v, l, c) => `<option value="${esc(v)}"${v === c ? " selected" : ""}>${esc(l)}</option>`;
+    if (f.site && !all.some((a) => a.id === f.site)) f.site = ""; if (f.stream && !streams.includes(f.stream)) f.stream = "";
+    const tog = (k, l) => `<button type="button" class="dxc${f[k] ? " on" : ""}" data-rsf="${k}" style="--c:#C8E35A" aria-pressed="${f[k]}">${l}</button>`;
+    $("dash").innerHTML = `${drail("research")}<main class="dsp-main">${dashBanner()}
+      <div class="dx-head"><div><div class="muted" style="font-size:12px">View and extract only · nothing here changes the data</div><h2 class="ttl">Research</h2></div>
+        <nav class="dx-views" aria-label="Research views">${RSXV.map(([k, l]) => `<button type="button" class="dxv${rsx.view === k ? " on" : ""}" data-rsv="${k}" aria-pressed="${rsx.view === k}">${l}</button>`).join("")}</nav></div>
+      <div class="dx-grid"><aside class="card dx-side" aria-label="Filters">
+          <label class="dx-lbl" for="rsSite">Site</label><select id="rsSite" class="dx-sel" data-rss="site">${opt("", `All sites (${all.length})`, f.site)}${all.map((a) => opt(a.id, `${a.id} · ${a.stream || "no stream"}`, f.site)).join("")}</select>
+          <label class="dx-lbl" for="rsStream">Stream</label><select id="rsStream" class="dx-sel" data-rss="stream">${opt("", `All streams (${streams.length})`, f.stream)}${streams.map((x) => opt(x, x, f.stream)).join("")}</select>
+          <div class="dx-lbl">Stage</div><div class="dx-chips">${tog("pre", "Pre")}${tog("post", "Post")}</div><div class="dx-lbl">Position</div><div class="dx-chips">${tog("down", "Downstream")}${tog("up", "Upstream")}</div>
+          <label class="dx-lbl" for="rsFrom">Sampled from</label><input type="date" id="rsFrom" class="dx-sel" data-rss="from" value="${f.from}" style="color-scheme:dark"><label class="dx-lbl" for="rsTo">Sampled to</label><input type="date" id="rsTo" class="dx-sel" data-rss="to" value="${f.to}" style="color-scheme:dark">
+          <label class="dx-lbl" for="rsGrp">Taxa group</label><select id="rsGrp" class="dx-sel" data-rss="grp">${opt("", "All groups", f.grp)}${GROUPS.map((g) => opt(g[0], GSHORT[g[0]], f.grp)).join("")}</select><div class="muted" style="font-size:11px;margin-top:4px">for the taxa counts and taxa chart</div>
+          <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:13px" id="rsN" aria-live="polite"></div><button type="button" class="dbtn" id="rsClear" style="margin-top:8px">Clear the filters</button></aside>
+        <section id="rsBody" class="dx-body"></section></div></main>`;
+    dashWire();
+    document.querySelectorAll("#dash [data-rsv]").forEach((b) => b.onclick = () => { rsx.view = b.dataset.rsv; document.querySelectorAll("#dash [data-rsv]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }); rsxDraw(); });
+    document.querySelectorAll("#dash [data-rss]").forEach((e) => e.onchange = () => { f[e.dataset.rss] = e.value; rsxDraw(); });
+    document.querySelectorAll("#dash [data-rsf]").forEach((b) => b.onclick = () => { const k = b.dataset.rsf, other = { pre: "post", post: "pre", down: "up", up: "down" }[k]; if (f[k] && !f[other]) return;   // one of the two stays on
+      f[k] = !f[k]; b.classList.toggle("on", f[k]); b.setAttribute("aria-pressed", f[k]); rsxDraw(); });
+    $("rsClear").onclick = () => { rsx.f = RSX0(); dashResearch(); };
+    rsxDraw();
+  }
+  function rsxDraw() {
+    hideTip(); dashMapFree(); const box = $("rsBody"); if (!box) return;
+    const ks = rsxKeys(), ss = ks.filter((x) => x.S), tot = dxSites().reduce((t, a) => t + SKEYS.filter((k) => smp(a, k)).length, 0);
+    $("rsN").innerHTML = `<b class="acc">${ss.length} of ${tot} samples</b> match`;
+    if (!ks.length) { box.innerHTML = `<div class="card">${tot ? "Nothing matches these filters." : "No sites with data could be read yet."}</div>`; return; }
+    box.innerHTML = { sum: rsxSum, map: () => '<div class="dsp-map rsx-mapb" id="rsMap" aria-label="Map of the filtered sites"></div><p class="muted" style="font-size:12px">Color = HBI rating of the latest filtered samples (average). With one site chosen, each sample is shown. Click a point to open the site.</p>', table: rsxTable, charts: rsxCharts, export: rsxExport }[rsx.view](ks, ss);
+    wireTips(box);
+    if ($("rsMap")) rsxMap(ss);
+    box.querySelectorAll("[data-rsr]").forEach((b) => b.onclick = () => { rsx.rows = b.dataset.rsr; rsx.sort = null; rsxDraw(); });
+    box.querySelectorAll("[data-rso]").forEach((b) => b.onclick = () => { const i = +b.dataset.rso; rsx.dir = rsx.sort === i ? -rsx.dir : 1; rsx.sort = i; rsxDraw(); });
+    box.querySelectorAll("[data-rsc]").forEach((b) => b.onclick = () => { rsx.chart = b.dataset.rsc; rsxDraw(); });
+    box.querySelectorAll("[data-rsi]").forEach((e) => e.onchange = () => { rsx.inc[e.dataset.rsi] = e.checked; rsxDraw(); });
+    const run = (fn) => () => { const st = $("rsSt"); try { const n = fn(); st.innerHTML = `<span class="ok">✓ Saved “${esc(n)}” to your downloads.</span>`; } catch (err) { console.error(err); st.innerHTML = `<span class="bad">Not saved: ${esc(mask(err.message || err))}</span>`; } };
+    const on = (id, fn) => { const b = $(id); if (b) b.onclick = run(fn); }, inc = () => Object.keys(RSXT).filter((k) => rsx.inc[k]);
+    const csvZip = (parts, n) => { rsxSave(n, rsxZip(parts.map((p) => [p.name + ".csv", rsxCsv(p.cols, p.rows)]), "application/zip")); return n; };
+    on("rsTx", () => { const n = rsxFile(RSXT[rsx.rows].t, "xlsx"), p = rsxParts([rsx.rows], true); p[0].rows = rsxSorted(ks); rsxSave(n, rsxXlsx(p)); return n; });
+    on("rsTc", () => { const n = rsxFile(RSXT[rsx.rows].t, "csv"); rsxSave(n, new Blob([rsxCsv(rsxCols(rsx.rows), rsxSorted(ks))], { type: "text/csv" })); return n; });
+    on("rsX", () => { const n = rsxFile("research data", "xlsx"); rsxSave(n, rsxXlsx(rsxParts(inc(), rsx.inc.guide))); return n; });
+    on("rsC", () => csvZip(rsxParts(inc(), rsx.inc.guide), rsxFile("research data CSV", "zip")));
+    on("rsG", () => { const n = rsxFile("samples", "geojson"); rsxSave(n, new Blob([JSON.stringify(rsxGeo(), null, 1)], { type: "application/geo+json" })); return n; });
+    if ($("rsD")) $("rsD").onclick = () => dbkGdb($("rsD"), $("rsSt"));
+  }
+  // Grouped bars: cats [[label, { sampleKey: { v, txt, lim, tip } }]]
+  function rsxBars(cats, dec = 0) {
+    const bw = 30, gw = 4 * (bw + 6) + 34, W = Math.max(440, 50 + cats.length * gw), H = 300, vs = cats.flatMap((c) => Object.values(c[1]).map((b) => b.v || 0)), mx = Math.max(0, ...vs), mn = Math.min(0, ...vs), span = mx - mn || 1, p10 = Math.pow(10, Math.floor(Math.log10(span))), st = [0.2, 0.5, 1, 2].map((m) => m * p10).find((m) => span / m <= 5.5) || 2 * p10, bot = Math.floor(mn / st + 1e-9) * st, top = Math.max(Math.ceil(mx / st - 1e-9) * st, mn < 0 ? 0 : st), Y = (v) => 24 + (top - v) / (top - bot) * (H - 66);   // acidity is often negative: bars hang below 0
+    const ticks = Array.from({ length: Math.round((top - bot) / st) + 1 }, (_, i) => bot + i * st);
+    return `<div class="rsx-sc"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Bar chart; the same figures are on the Table tab">${ticks.map((t) => `<line x1="44" x2="${W}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(255,255,255,.07)"/><text x="38" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="#93A397">${+t.toFixed(6)}</text>`).join("")}
+      ${cats.map(([l, b], i) => { const x0 = 50 + i * gw + 12; return SKEYS.map((k, j) => { const q = b[k]; if (!q || q.v == null) return ""; const x = x0 + j * (bw + 6), y = Y(Math.max(0, q.v)); return `<g${tipA(q.tip)}><rect x="${x}" y="${q.v ? y : y - 1}" width="${bw}" height="${Math.max(1, Math.abs(Y(q.v) - Y(0)))}" rx="4" fill="${DSC[k]}" opacity="${q.lim ? 0.45 : 1}"/><text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#EEF3E9">${esc(q.txt || fmt(q.v, dec))}</text></g>`; }).join("")
+        + `<text x="${x0 + 2 * (bw + 6) - 3}" y="${H - 24}" text-anchor="middle" font-size="12" fill="#EEF3E9">${esc(l[0])}</text><text x="${x0 + 2 * (bw + 6) - 3}" y="${H - 9}" text-anchor="middle" font-size="11" fill="#93A397">${esc(l[1] || "")}</text>`; }).join("")}</svg></div>
+      <div class="lg" style="margin-top:8px">${SKEYS.map((k) => `<span><i class="dot" style="background:${DSC[k]}"></i>${DSN[k]}</span>`).join("")}</div>`;
+  }
+  const rsxBySite = (ks, get) => [...new Set(ks.map((x) => x.a))].map((a) => [[a.id, a.stream], Object.fromEntries(ks.filter((x) => x.a === a).map((x) => { const q = get(x); return [x.k, q && { ...q, tip: `${tsw(DSC[x.k])}<b>${DSN[x.k]}</b> · ${esc(a.id)}<br>${dayText(x.P.date)}<br>${esc(q.tip)}` }]; }).filter((e) => e[1]))]);
+  const rsxCalc = (k, l, d) => (x) => x.S && x.S.calc[k] != null ? { v: x.S.calc[k], tip: `${l} ${fmt(x.S.calc[k], d)}` } : null;
+  function rsxSum(ks, ss) {
+    const yr = [...new Set(ss.map((x) => dayKey(x.P.date).slice(0, 4)).filter(Boolean))].sort(), sites = [...new Set(ss.map((x) => x.a))], kpi = (n, l) => `<div class="card"><div class="num">${n}</div><div class="muted" style="font-size:12px">${l}</div></div>`, nS = new Set(sites.map((a) => a.stream)).size, pl = (n, w) => `${w}${n === 1 ? "" : "s"}`;
+    const pairs = sites.map((a) => ({ a, t: ["down", "up"].map((sd) => { const g = (ph) => ss.find((x) => x.a === a && x.k === ph + "_" + sd), p = g("pre"), q = g("post"); return p && q && p.S.calc.avg != null && q.S.calc.avg != null ? `${SD[sd]} ${fmt(p.S.calc.avg, 2)} → <b class="acc">${fmt(q.S.calc.avg, 2)}</b>` : ""; }).filter(Boolean) })).filter((x) => x.t.length);
+    return `<div class="rsx-kpi">${kpi(sites.length, `${pl(sites.length, "site")} on ${nS} ${pl(nS, "stream")}`)}${kpi(ss.length, `${pl(ss.length, "sample")}: ${ss.filter((x) => x.ph === "pre").length} Pre, ${ss.filter((x) => x.ph === "post").length} Post`)}${kpi(fmt(ss.reduce((t, x) => t + x.S.calc.count, 0)), "organisms counted")}${kpi(yr.length > 1 ? yr[0] + "–" + yr[yr.length - 1] : yr[0] || "–", "sampling years")}</div>
+      <div class="dx-two"><div class="card dx-card"><h3>Average HILS by sample <span class="muted" style="font-weight:400;font-size:12px">lower is better</span></h3>${rsxBars(rsxBySite(ss, rsxCalc("avg", "Avg HILS", 2)), 2)}</div>
+        <div class="card dx-card"><h3>Where</h3><div class="dsp-map rsx-maps" id="rsMap" aria-label="Map of the filtered sites"></div><div class="muted" style="font-size:11.5px;margin-top:6px">Color = HBI rating of the latest filtered samples (average)</div></div></div>
+      <div class="card dx-card" style="margin-top:12px"><h3>Average HILS, Pre → Post</h3>${pairs.length ? pairs.map(({ a, t }) => `<div style="display:flex;gap:16px;flex-wrap:wrap;border-top:1px solid rgba(255,255,255,.07);padding:8px 0;font-size:13px"><a href="${siteHash(a.id)}" style="width:200px;color:var(--ink);font-weight:700">${esc(a.id)} · ${esc(a.stream || "no stream")}</a><span>${t.join(" · ")}</span></div>`).join("") : '<div class="muted" style="font-size:13px">No filtered site has both Pre and Post samples at the same position.</div>'}</div>`;
+  }
+  function rsxSorted(ks) {
+    const T = RSXT[rsx.rows], rows = T.rows(ks), c = rsx.sort == null ? null : T.cols.filter((x) => x[3])[rsx.sort]; if (!c) return rows;
+    return rows.map((r) => [c[1](r), r]).sort(([p], [q]) => nb(p) ? (nb(q) ? 0 : 1) : nb(q) ? -1 : rsx.dir * (c[2] === "t" ? String(p).localeCompare(String(q), "en", { numeric: true }) : p - q)).map((x) => x[1]);   // empty values last
+  }
+  const rsxSt = '<div id="rsSt" class="dbk-st" aria-live="polite" style="margin-top:10px;font-size:13px"></div>';
+  function rsxTable(ks) {
+    const T = RSXT[rsx.rows], cols = T.cols.filter((c) => c[3]), rows = rsxSorted(ks), show = (c, r) => { const v = c[1](r); return nb(v) ? "" : c[0] === "Rating" ? `<span style="color:${drating(r.S.calc.avg)[2]}">${esc(v)}</span>` : c[0] === "Site ID" ? `<a href="${siteHash(v)}" style="color:var(--ink);font-weight:700">${esc(v)}</a>` : c[2] === "d" ? dayText(v) : c[5] ? fmt(v, c[5]) : esc(v); };
+    return `<div class="dx-bar">${Object.entries(RSXT).map(([k, t]) => `<button type="button" class="dxc${k === rsx.rows ? " on" : ""}" data-rsr="${k}" style="--c:#EEF3E9">${t.t}</button>`).join("")}<span class="muted" style="font-size:12px;margin-left:6px">${fmt(rows.length)} row${rows.length === 1 ? "" : "s"}</span><span style="margin-left:auto;display:flex;gap:6px"><button type="button" class="dbtn" id="rsTx">⇩ Excel (.xlsx)</button><button type="button" class="dbtn" id="rsTc">⇩ CSV</button></span></div>
+      <div class="card rsx-tw" tabindex="0" aria-label="${T.t}"><table class="rsx-t"><thead><tr>${cols.map((c, i) => `<th aria-sort="${rsx.sort === i ? (rsx.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-rso="${i}">${c[0]}${rsx.sort === i ? (rsx.dir > 0 ? " ▲" : " ▼") : ""}</button></th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td>${show(c, r)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${cols.length}" class="muted">No rows match these filters.</td></tr>`}</tbody></table></div>
+      ${rsxSt}<div class="muted" style="font-size:12px;margin-top:6px">Click a column heading to sort. The two buttons save these rows${rsx.rows === "samples" ? ", with the points, field readings and total index; lab results have their own rows" : ""}.</div>`;
+  }
+  function rsxCharts(ks, ss) {
+    const C = { avg: ["Avg HILS", "lower is better", () => rsxBars(rsxBySite(ss, rsxCalc("avg", "Avg HILS", 2)), 2)], count: ["Organisms", "organisms counted", () => rsxBars(rsxBySite(ss, rsxCalc("count", "Organisms", 0)))], taxa: ["Taxa", "taxa present", () => rsxBars(rsxBySite(ss, rsxCalc("taxa", "Taxa", 0)))], ept: ["EPT taxa", "mayfly, stonefly and caddisfly families present", () => rsxBars(rsxBySite(ss, rsxCalc("ept", "EPT taxa", 0)))],
+      grp: [rsx.f.grp ? GSHORT[rsx.f.grp] : "Taxa groups", "organisms, all filtered samples added together", () => { const m = new Map(); for (const r of RSXT.taxa.rows(ks)) { const l = rsx.f.grp ? r.name : r.g; if (!m.has(l)) m.set(l, {}); const b = m.get(l); b[r.k] = { v: ((b[r.k] || {}).v || 0) + r.c }; }
+        for (const [l, b] of m) for (const k in b) b[k].tip = `${tsw(DSC[k])}<b>${DSN[k]}</b><br>${esc(l)}: ${fmt(b[k].v)} organisms`; return m.size ? rsxBars([...m].map(([l, b]) => [[l], b])) : '<p class="muted">No organisms of this group in the filtered samples.</p>'; }] };
+    for (const t of LABTESTS) C[t] = [LABNAMES[t], (LABUNITS[t] === "–" ? "" : LABUNITS[t] + " · ") + "faded bars are “<” or “>” limits", () => { const d = rsxBySite(ks, (x) => { const q = labVal(x.a, x.ph, x.sd, t); return q && !Number.isNaN(q.num) ? { v: q.num * (/^[<>]?-/.test(q.txt) ? -1 : 1), txt: q.txt, lim: q.q, tip: `${LABNAMES[t]} ${q.txt}` } : null; }).filter((c) => Object.keys(c[1]).length); return d.length ? rsxBars(d) : '<p class="muted">No results for this test in the filtered data.</p>'; }];
+    const c = C[rsx.chart], b = (k) => `<button type="button" class="dxc${k === rsx.chart ? " on" : ""}" data-rsc="${k}" style="--c:#EEF3E9">${k === "grp" ? "Taxa groups" : C[k][0]}</button>`;
+    return `<div class="dx-bar">${["avg", "count", "taxa", "ept", "grp"].map(b).join("")}</div><div class="dx-bar"><span class="muted" style="font-size:12px">Lab</span>${LABTESTS.map(b).join("")}</div><div class="card dx-card"><h3>${c[0]} <span class="muted" style="font-weight:400;font-size:12px">${esc(c[1])}</span></h3>${c[2]()}</div>`;
+  }
+  function rsxExport(ks, ss) {
+    const none = !Object.keys(RSXT).some((k) => rsx.inc[k]), inc = (k, t, sub) => `<div class="rsx-o"><input type="checkbox" id="rsI${k}" data-rsi="${k}"${rsx.inc[k] ? " checked" : ""}><label for="rsI${k}"><b>${t}</b><small>${esc(sub)}</small></label></div>`, out = (id, t, sub, b, off) => `<div class="rsx-o"><span><b>${t}</b><small>${sub}</small></span><button type="button" class="btnp" id="${id}"${off ? " disabled" : ""}>⇩ ${b}</button></div>`;
+    return `<div class="dx-two lab" style="margin-top:0"><div class="card dx-card"><h3>1 · What to include</h3>${Object.entries(RSXT).map(([k, t]) => inc(k, t.t, t.sub)).join("")}${inc("guide", "Column guide", "What each column means, its unit and how it is calculated")}</div>
+      <div class="card dx-card"><h3>2 · Save the filtered data <span class="muted" style="font-weight:400;font-size:12px">${ss.length} sample${ss.length === 1 ? "" : "s"}</span></h3>${out("rsX", "Excel workbook", "One sheet for each part ticked", "XLSX", none)}${out("rsC", "CSV", "One file for each part ticked, in a zip", "CSV", none)}${out("rsG", "GeoJSON", "The sample points with their totals, for QGIS, R or Python", "GeoJSON")}
+        <h3 style="margin-top:18px">Or the complete data <span class="muted" style="font-weight:400;font-size:12px">filters don't apply</span></h3>${out("rsD", "File geodatabases", "The three surveys as stored, with their attached files, for ArcGIS Pro. Test sites are included.", "Geodatabases")}${rsxSt}</div></div>
+      <p class="muted" style="font-size:12px">The Excel, CSV and GeoJSON files note the date they were saved and the filters used. All files are saved to your computer; nothing is added to ArcGIS Online.</p>`;
+  }
+  async function rsxMap(ss) {
+    const el = $("rsMap"), token = dash.token, sites = [...new Set(ss.map((x) => x.a))]; let pts;
+    const pt = (x) => geomPt(x.S.geom);
+    if (sites.length === 1) pts = ss.filter(pt).map((x) => ({ a: x.a, g: pt(x), avg: x.S.calc.avg, l: `${DSS[x.k]} · ${fmt(x.S.calc.avg, 2)}`, left: x.ph === "pre" }));
+    else pts = sites.map((a) => { const own = ss.filter((x) => x.a === a), w = own.filter(pt)[0], post = own.filter((x) => x.ph === "post" && x.S.calc.avg != null), use = (post.length ? post : own).filter((x) => x.S.calc.avg != null); return w && { a, g: pt(w), avg: use.length ? use.reduce((t, x) => t + x.S.calc.avg, 0) / use.length : null, l: `${a.id} · ${a.stream || "no stream"}` }; }).filter(Boolean);
+    try {
+      const { Map, MapView, Graphic, sat, hill, topo, roads, gl, layers } = await dashLayers(sites.map((a) => a.stream));
+      if (token !== dash.token || !document.body.contains(el)) return;
+      const view = new MapView({ container: el, map: new Map({ layers }), center: pts.length ? [pts[0].g.lon, pts[0].g.lat] : COUNTY_CENTER, zoom: pts.length ? 12 : 10, padding: { top: 30, left: 30, right: 30, bottom: 26 } });
+      dash.map = view; dash.layers = { sat, hill, topo, roads }; dashBase(dash.base); const marks = [];
+      for (const p of pts) { const geometry = { type: "point", longitude: p.g.lon, latitude: p.g.lat }, r = drating(p.avg), attributes = { site: p.a.id, tip: `<b>${esc(p.l)}</b><br>Avg HILS ${fmt(p.avg, 2)}${r ? " · " + r[1] : ""}<br>Click to open the site` };
+        const m = new Graphic({ geometry, attributes, symbol: { type: "simple-marker", color: r ? r[2] : "#93A397", size: 16, outline: { color: "#0B0F0C", width: 2.5 } } }); gl.add(m); marks.push(m);
+        gl.add(new Graphic({ geometry, attributes, symbol: { type: "text", text: p.l, color: "#EEF3E9", haloColor: [8, 12, 9, 0.92], haloSize: 2, ...(sites.length === 1 ? { xoffset: p.left ? -13 : 13, yoffset: 4, horizontalAlignment: p.left ? "right" : "left" } : { yoffset: 14, text: `${p.a.id}\n${p.a.stream || "no stream"}`, verticalAlignment: "bottom" }), font: { size: 11, weight: "bold", family: "sans-serif" } } })); }
+      view.when(() => { if (token === dash.token && marks.length) dashFit(view, marks, sites.length === 1 ? 19 : 15, sites.length === 1 ? 18 : 14); }).catch(() => {});
+      const hit = async (e) => { try { const r = await view.hitTest(e, { include: [gl] }), h = r.results.find((x) => x.graphic && x.graphic.attributes && x.graphic.attributes.site); return h ? h.graphic.attributes : null; } catch { return null; } };
+      view.on("pointer-move", async (e) => { const h = await hit(e); if (token !== dash.token) return; el.style.cursor = h ? "pointer" : ""; if (h) showTip(e.native, h.tip); else hideTip(); });
+      view.on("pointer-leave", () => hideTip()); view.on("click", async (e) => { const h = await hit(e); if (h) { hideTip(); location.hash = siteHash(h.site); } });
+    } catch (err) { if (token === dash.token) el.innerHTML = `<p class="muted" style="padding:14px">The map could not be shown (${esc(mask(err.message || err))}).</p>`; }
+  }
+
   // ---------------- B27: Help (#/dash/help/<topic>); the same topics fill the classic Help page ----------------
   const HELP = [
     { k: "start", t: "Getting around", go: ["#/dash", "Open the home page"], intro: "The home page shows the program at a glance; the large tiles below the curve open each part of the app.",
@@ -4873,6 +5096,13 @@
       steps: [["Pick a site", "Choose the site at the top, and another one under <b>Compare with</b> to see them side by side."],
         ["The views", "<b>Summary</b>, <b>Taxa groups</b>, <b>Taxa browser</b>, <b>Table</b>, <b>Lab</b> and <b>Map</b>, as side tabs."],
         ["Details", "Point at a bar, slice or point to see its values; click a slice to focus on it, and click again to reset."]] },
+    { k: "research", research: true, t: "Research", go: ["#/dash/research", "Open Research"], intro: "Summaries, maps, tables and files across all sites, for the WCCD Researchers group and the administrator. Nothing here changes the data.",
+      steps: [["Filter", "Site, stream, stage (Pre / Post), position and sampling dates apply to every tab. <b>Taxa group</b> applies to the taxa counts and the taxa chart. <b>Clear the filters</b> shows everything again. Test sites are left out."],
+        ["The tabs", "<b>Summary</b>, <b>Map</b>, <b>Table</b> (samples, taxa counts or lab results; click a heading to sort), <b>Charts</b> and <b>Export</b>."],
+        ["Excel, CSV and GeoJSON", "On <b>Export</b>, tick what to include and click a format. These files hold the filtered data. Excel and CSV come with a column guide and a note of the date and the filters used."],
+        ["File geodatabases", "The three surveys exactly as stored, with their attached files, for ArcGIS Pro. The filters don't apply, and test sites are included."],
+        ["Lab limits", "A result such as “&gt;2420” is saved as “&gt;” in the Limit column and 2420 in the Value column."]],
+      tip: "Researcher accounts can open Sites, Explore and Reports too, but cannot change anything." },
     { k: "reports", t: "Reports and printing", go: ["#/dash/reports", "Open Reports"], intro: "White Letter pages for one site, for printing, PDF, Word or Excel.",
       steps: [["Pick the site", "Choose the site at the top. The pages are shown as they will print."],
         ["Choose the sections", "Untick a section to leave it out (Summary, Summary table and charts, Taxa groups, Every taxon, Lab results); the page numbers update."],
@@ -4908,10 +5138,10 @@
     ${h.table ? `<div class="dh-tip"><b>Water quality (HBI) bands for Avg HILS</b> · Hilsenhoff, 1988${helpScale()}</div>` : ""}${h.tip ? `<div class="dh-tip">${h.tip}</div>` : ""}${h.ownerTip && isOwner() ? `<div class="dh-tip">${h.ownerTip}</div>` : ""}`;
   const dhelp = { q: "" };
   function dashHelp(k) {
-    const HL = HELP.filter((x) => !x.owner || isOwner()), i = Math.max(0, HL.findIndex((h) => h.k === k)), h = HL[i], nx = HL[i + 1];   // B28: owner-only topics
+    const HL = HELP.filter((x) => (!x.owner || isOwner()) && (!x.research || canResearch()) && (!research.only || ["start", "sites", "explore", "research", "reports", "calc"].includes(x.k))), i = Math.max(0, HL.findIndex((h) => h.k === k)), h = HL[i], nx = HL[i + 1];   // B28: owner-only topics
     $("dash").innerHTML = `${drail("", "help")}<main class="dsp-main"><div class="de-head"><div><div class="muted" style="font-size:12px">Washington County Conservation District · Watershed Monitoring</div><h2 class="ttl">Help</h2></div></div>
       <input class="dh-q" id="dhQ" type="search" placeholder="Search help (e.g. “certificate”, “delete”, “print”)" aria-label="Search help" value="${esc(dhelp.q)}">
-      <div class="dh-grid"><nav class="dh-list" aria-label="Help topics"><button type="button" class="dbtn dh-quick" id="dhQuick" title="Opens a one-page sheet ready to print or save as PDF">🖨 Print the quick start (1 page)</button><div id="dhList"></div>
+      <div class="dh-grid"><nav class="dh-list" aria-label="Help topics"><button type="button" class="dbtn dh-quick" id="dhQuick"${research.only ? ' style="display:none"' : ""} title="Opens a one-page sheet ready to print or save as PDF">🖨 Print the quick start (1 page)</button><div id="dhList"></div>
           <div class="card" style="margin-top:14px;padding:12px 14px;font-size:12.5px"><b>Questions or a problem?</b><div class="muted" style="margin-top:6px;line-height:1.5">Email the administrator. Include the site ID, what you clicked and the message on screen.</div>
             <a href="mailto:${esc(CFG.admin)}" style="display:inline-block;margin-top:8px;color:var(--acc)">✉ ${esc(CFG.admin)}</a></div></nav>
         <section class="dpaper dh-p" aria-labelledby="dhTitle"><h2 id="dhTitle">${h.t}</h2><div class="dh-intro">${h.intro}</div>${helpBody(h)}
@@ -4936,6 +5166,8 @@
     hideTip(); document.body.classList.add("dashmode"); $("dash").hidden = false; setViewPref("dash");
     document.title = "WCCD Watershed Monitoring · Dashboard";
     const sub = parts[1];
+    if (research.first) { research.first = false; if (!sub) { location.replace("#/dash/research"); return; } }   // B35: researchers start on the Research page
+    if (research.only && ["new", "backup", "check"].includes(sub)) { location.replace("#/dash/research"); return; }
     { const sid = sub === "site" ? decodeURIComponent(parts[2] || "") : null; if (dlock.id !== sid) dlock.id = null; if (dlock.ask !== sid) dlock.ask = null; }   // B31: relock on leaving the site
     if (sub !== "site" || parts[3] !== "edit") dedit = null;
     if (sub !== "reports") drpRestore();
@@ -4943,6 +5175,7 @@
     else if (sub === "reports") { dashMapFree(); dashReports(); }
     else if (sub === "new") { dashMapFree(); dashNew(); }
     else if (sub === "explore") { dashMapFree(); if (dash.lastSub !== "explore") dxReset(); if (DXV.some((x) => x[0] === parts[2])) dx.view = parts[2]; dashExplore(); }   // #/dash/explore/<view> opens that view
+    else if (sub === "research") { dashMapFree(); if (!canResearch()) { location.replace("#/dash"); return; } if (RSXV.some((x) => x[0] === parts[2])) rsx.view = parts[2]; dashResearch(); }   // B35
     else if (sub === "sites") dashSites();
     else if (sub === "site" && parts[3] === "edit") { dashMapFree(); const a = model.find((x) => x.id === decodeURIComponent(parts[2] || ""));
       if (a && (isLocked(a) || (PH[parts[5]] && !editOwn(a, parts[4], parts[5])))) dashLockedPage(a); else if (a) dashEdit(a, parts[4], parts[5], parts[6]); else dashSite(decodeURIComponent(parts[2] || ""), "overview"); }
