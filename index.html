@@ -855,12 +855,12 @@
   // ==========================================================================================
   // WCCD Watershed Monitoring – build B1 (read-only)
   // ==========================================================================================
-  const BUILD = "B33", BUILD_DATE = "28 Nov 2026";
+  const BUILD = "B34", BUILD_DATE = "7 Dec 2026";
   const CFG = {
     clientId: "T7mlirNaWVfvD6Ua",                     // public OAuth Client ID of the "WCCD Water Monitor" credentials item (never the secret); redirect https://ayad65.github.io/wccd-watermonitor/
     portalUrl: "https://clarion.maps.arcgis.com",
     // The surveys' _form views (owner's choice, 16 Nov: the source layers stay private). These addresses carry no sign-in;
-    // the views are shared with the WCCD Editors group, and Survey123's "Share survey" settings decide what they allow.
+    // the views are shared with the WCCD Water Editors group, and Survey123's "Share survey" settings decide what they allow.
     services: {
       pre:  "https://services1.arcgis.com/PWtxnKIFOvE9zUTs/arcgis/rest/services/service_1d5b6cd3a94c43089f11dfe41957f3d0_form/FeatureServer",
       post: "https://services1.arcgis.com/PWtxnKIFOvE9zUTs/arcgis/rest/services/service_dcaab5768120498e92886dc8308294a9_form/FeatureServer",
@@ -988,7 +988,7 @@
     } catch (err) {
       const m = mask(String((err && err.message) || err)), name = CFG.serviceNames[key];
       S.error = /do not have access|not authorized|permission|token required|\b(403|498|499)\b/i.test(m)
-        ? `This account is not allowed to open the ${name} survey's data. Check that its form view is shared with the WCCD Editors group.`
+        ? `This account is not allowed to open the ${name} survey's data. Check that its form view is shared with the WCCD Water Editors group.`
         : /not supported/i.test(m)
         ? `The ${name} survey's form view does not allow reading records. In Survey123 this usually means "What can submitters do" is set to "Only add new records".`
         : `The ${name} survey's data could not be read.`;
@@ -2156,6 +2156,7 @@
   const sameGeom = (g, w) => !!g && !!w && Math.abs(g.x - w.x) < 1e-6 && Math.abs(g.y - w.y) < 1e-6;
   // Changes carry an op: "update" (default), "add" (set = all attributes of the new row) or "delete" (oid of the row).
   async function saveChanges(changes, progress) {
+    guardSave(changes);   // B34
     const opOf = (c) => c.op || "update";
     const surveys = [...new Set(changes.map((c) => c.svc))];
     // A removed row cannot be put back, so removals never share a save with another survey. A new row can be undone (removed again).
@@ -2634,7 +2635,7 @@
       <div class="small" id="toolStatus"></div><div class="btns"><button class="btn" type="button" id="tCancel">Cancel</button><button class="btn pri" type="button" id="tGo">Confirm and attach</button></div>`;
     $("tCancel").onclick = closeTool;
     $("tGo").onclick = () => runFileOp(a, async (progress) => {
-      progress(`Uploading ${fl.name} (${fmtSize(fl.size)})…`);
+      guardPart(a, ph); progress(`Uploading ${fl.name} (${fmtSize(fl.size)})…`);
       const fd = new FormData(); fd.append("attachment", fl, fl.name); fd.append("f", "json"); fd.append("keywords", kind === "cert" ? CERT_KEY : OTHER_KEY);
       const r = (await req(`${P.main.L.url}/${P.oid}/addAttachment`, { method: "post", body: fd })).data, ar = r && r.addAttachmentResult;
       if (r && r.error) throw new Error(r.error.message || "the upload was refused");
@@ -2654,7 +2655,7 @@
       <div class="small" id="toolStatus"></div><div class="btns"><button class="btn" type="button" id="tCancel">Cancel</button><button class="btn pri" type="button" id="tGo">Remove permanently</button></div>`;
     $("tCancel").onclick = closeTool;
     $("tGo").onclick = () => runFileOp(a, async (progress) => {
-      progress(`Removing ${f.name}…`);
+      guardPart(a, ph); progress(`Removing ${f.name}…`);
       const r = (await req(`${a[ph].main.L.url}/${a[ph].oid}/deleteAttachments`, { method: "post", query: { f: "json", attachmentIds: String(f.id) } })).data;
       if (r && r.error) throw new Error(r.error.message || "the removal was refused");
       const d = (r && r.deleteAttachmentResults || [])[0]; if (!d || !d.success) throw new Error((d && d.error && d.error.description) || "the removal was refused");
@@ -2702,6 +2703,7 @@
     go.disabled = true; cancel.disabled = true; $("delId").disabled = true;
     const done = [];
     try {
+      guardAll(a);   // B34
       // 1. backup: every record (all attributes and the point) and every attached file, as one JSON file
       progress("Reading the attached files for the backup…");
       const backup = { app: "WCCD Watershed Monitoring", build: BUILD, site: a.id, stream: a.stream, savedAt: new Date().toISOString(), savedBy: portalUser ? portalUser.username : "", records: {}, files: [] };
@@ -3132,7 +3134,7 @@
   function dashSites() {
     const k = dashStats(), all = model.filter((a) => a.pre || a.post || a.lab);
     const pd = (s) => `<i class="pd${s.state === "full" ? " on" : s.state === "part" ? " part" : s.state === "unknown" ? " unk" : ""}" title="${esc(s.label)}: ${STATE_TEXT[s.state]}"></i>`;
-    const rows = all.map((a) => `<tr class="site" data-id="${esc(a.id)}" tabindex="0" title="Open site ${esc(a.id)}"><td><b>${esc(a.id)}</b>${a.status === "done" ? ' <span title="Complete · locked" aria-label="locked">🔒</span>' : ""}${a.test ? '<span class="dtag">test</span>' : ""}<div class="muted" style="font-size:12px">${esc(a.stream || "no stream")}</div></td>
+    const rows = all.map((a) => `<tr class="site" data-id="${esc(a.id)}" tabindex="0" title="Open site ${esc(a.id)}"><td><b>${esc(a.id)}</b>${!siteOwn(a) ? "" : a.status === "done" ? ' <span title="Complete · locked" aria-label="locked">🔒</span>' : ""}${a.test ? '<span class="dtag">test</span>' : ""}<div class="muted" style="font-size:12px">${esc(a.stream || "no stream")}${siteOwn(a) ? "" : ' · <span style="white-space:nowrap">👁 View only</span>'}</div></td>
       ${a.stages.map((s, i) => `<td${i === 3 ? ' class="sep"' : ""}>${pd(s)}</td>`).join("")}</tr>`).join("");
     const pairs = k.sites.map((a) => ({ a, p: smp(a, "pre_down"), q: smp(a, "post_down") })).filter((x) => x.p && x.q && x.p.calc.avg != null && x.q.calc.avg != null);
     const X = (v) => 30 + (1 - Math.min(10, Math.max(0, v)) / 10) * 360;
@@ -3188,7 +3190,7 @@
       view.on("pointer-move", async (e) => { const a = await siteAt(e); if (token !== dash.token) return;
         if (!a) { hideTip(); el.style.cursor = ""; return; } el.style.cursor = "pointer";
         const p = smp(a, "pre_down"), q = smp(a, "post_down"), r0 = p && drating(p.calc.avg), r1 = q && drating(q.calc.avg);
-        showTip(e.native, `<b>${esc(a.id)}</b> · ${esc(a.stream || "no stream")}${a.site && a.site !== a.stream ? "<br>" + esc(a.site) : ""}<br>${STATUS_TEXT[a.status]}${a.status === "done" ? " 🔒" : ""} · ${a.stages.filter((s) => s.state === "full").length} of 6 stages entered`
+        showTip(e.native, `<b>${esc(a.id)}</b> · ${esc(a.stream || "no stream")}${a.site && a.site !== a.stream ? "<br>" + esc(a.site) : ""}<br>${STATUS_TEXT[a.status]}${!siteOwn(a) ? " · 👁 View only" : a.status === "done" ? " 🔒" : ""} · ${a.stages.filter((s) => s.state === "full").length} of 6 stages entered`
           + (p || q ? `<br>Avg HILS downstream: ${p ? fmt(p.calc.avg, 2) + (r0 ? " " + r0[1] : "") : "–"} → ${q ? fmt(q.calc.avg, 2) + (r1 ? " " + r1[1] : "") : "–"}` : "") + "<br>Click to open the site"); });
       view.on("pointer-leave", () => hideTip());
       view.on("click", async (e) => { const a = await siteAt(e); if (a) { hideTip(); location.hash = siteHash(a.id); } });
@@ -3282,7 +3284,7 @@
         return `<div style="margin:10px 0 4px"><div style="font-size:13px;margin-bottom:3px"><b>${LABNAMES[tt]}</b> <span class="muted">${LABUNITS[tt] === "–" ? "" : LABUNITS[tt]}</span></div>${lrow("down", v.down, mx)}${lrow("up", v.up, mx)}</div>`; }).join("")}</div>`;
     const stages = `<div class="card"><h3>Stages</h3>${a.stages.map((s) => `<div class="dstage"><i class="pd${s.state === "full" ? " on" : s.state === "part" ? " part" : s.state === "unknown" ? " unk" : ""}" style="flex:none;margin-top:2px"></i><div><b>${esc(s.label)}</b> <span class="muted">· ${STATE_TEXT[s.state]}</span>${s.notes.length ? `<div class="muted" style="font-size:12px">${esc(s.notes.join("; "))}</div>` : ""}</div></div>`).join("")}</div>`;
     const flags = `<div class="card"><h3>Flags ${a.flags.length ? `<span class="muted" style="font-weight:500">(${a.flags.length})</span>` : ""}</h3>${a.flags.length ? a.flags.map((f) => `<div class="dflag">${esc(f)}</div>`).join("") : `<p class="muted" style="margin:4px 0">Nothing to flag.</p>`}
-      <h3 style="margin-top:14px">Corrections</h3><div class="muted" style="font-size:12px;margin-bottom:8px">Change the site ID, check the stream ID (COMID), review “Other Taxa” or delete the site. Each one shows exactly what will change before saving.</div>${isLocked(a) ? '<span class="dbtn dlk-off" aria-disabled="true" title="Unlock the site to use Corrections">🔒 Corrections · locked</span>' : `<a class="dbtn acc" href="#/dash/site/${encodeURIComponent(a.id)}/fix">Open corrections</a>`}</div>`;
+      <h3 style="margin-top:14px">Corrections</h3><div class="muted" style="font-size:12px;margin-bottom:8px">Change the site ID, check the stream ID (COMID), review “Other Taxa” or delete the site. Each one shows exactly what will change before saving.</div>${!siteOwn(a) ? '<span class="dbtn dlk-off" aria-disabled="true" title="Entered by another user">👁 Corrections · view only</span>' : isLocked(a) ? '<span class="dbtn dlk-off" aria-disabled="true" title="Unlock the site to use Corrections">🔒 Corrections · locked</span>' : `<a class="dbtn acc" href="#/dash/site/${encodeURIComponent(a.id)}/fix">Open corrections</a>`}</div>`;
     return `<div class="dsp-g4">${gauges}</div><div class="dsp-g2">${ept}${lab}</div><div class="dsp-g2 even">${stages}${flags}</div>`;
   }
 
@@ -3301,14 +3303,14 @@
       <div class="muted" style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:8px;border-top:1px solid var(--line);padding-top:8px">
         <span>Point ${zeroGeom(g) ? '<span style="color:#F07E3A">not entered</span>' : `${pt6(g.y)}, ${pt6(g.x)}`}</span>
         <span>${nb(f.ph) && nb(f.temp) && nb(f.cond) ? "No field readings" : `pH ${fmt(f.ph, 1)} · ${fmt(f.temp, 1)} °C · ${fmt(f.cond)} µS/cm`}</span></div>
-      ${isLocked(a) ? "" : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${deBtn(editHash(a.id, "taxa", ph, sd), "Edit taxa counts")}<a class="dbtn" href="${editHash(a.id, "loc", ph)}">Sample locations</a><a class="dbtn" href="${editHash(a.id, "field", ph)}">Field readings</a></div>`}</div>`;
+      ${isLocked(a) || !partOwn(a, ph) ? "" : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${deBtn(editHash(a.id, "taxa", ph, sd), "Edit taxa counts")}<a class="dbtn" href="${editHash(a.id, "loc", ph)}">Sample locations</a><a class="dbtn" href="${editHash(a.id, "field", ph)}">Field readings</a></div>`}</div>`;
   }
   function dsPhase(a, ph) {
     const P = a[ph];
-    if (!P) return `<div class="card"><p style="margin:0 0 10px">No ${PH[ph].toLowerCase()} record yet.</p>${ph === "post" && a.pre ? (svc.post.error ? `<p class="muted">${esc(svc.post.error)}</p>` : `<a class="dbtn acc" href="#/dash/site/${encodeURIComponent(a.id)}/startpost">Start post-construction</a>`) : ""}</div>`;
+    if (!P) return `<div class="card"><p style="margin:0 0 10px">No ${PH[ph].toLowerCase()} record yet.</p>${ph === "post" && a.pre && siteOwn(a) ? (svc.post.error ? `<p class="muted">${esc(svc.post.error)}</p>` : `<a class="dbtn acc" href="#/dash/site/${encodeURIComponent(a.id)}/startpost">Start post-construction</a>`) : ""}</div>`;
     const M = P.main.L, r = P.main.row, v = (f) => att(M, r, f);
     const strip = `<div class="card dsp-strip">${[["Date sampled", dayText(v("DateSampled"))], ["Site name", v("SiteName") || "–"], ["Phase ID", v("PhaseID") || "–"], ["Stream ID (COMID)", v("StreamID") || "–"], ["Collected by", v("collected_by") || "–"]].map(([l, x]) => `<div><small>${l}</small><b>${esc(x)}</b></div>`).join("")}
-      ${isLocked(a) ? "" : `<span style="margin-left:auto"><a class="dbtn" href="${editHash(a.id, "site", ph)}">Edit site details</a></span>`}</div>`;
+      ${isLocked(a) || !partOwn(a, ph) ? "" : `<span style="margin-left:auto"><a class="dbtn" href="${editHash(a.id, "site", ph)}">Edit site details</a></span>`}</div>`;
     let mx = 1; for (const sd of ["down", "up"]) { const s = P.samples[sd]; if (s.exists) { for (const [, , lo, hi] of GROUPS) { let n = 0; for (let i = lo; i <= hi; i++) n += s.counts[i] || 0; mx = Math.max(mx, n); } mx = Math.max(mx, s.other || 0); } }
     const cert = P.files.find(isCert), lab = a.lab, Lt = (k) => lab ? att(lab.L, lab.row, labField(ph, "down", k)) : null;
     let labHtml;
@@ -3320,7 +3322,7 @@
       <div class="muted" style="font-size:12px;margin-top:8px">Left = downstream, right = upstream · “&lt;” below the reporting limit, “&gt;” above the upper limit. Lab notes: ${esc(att(lab.L, lab.row, (ph === "pre" ? "Pre" : "Post") + "LabNotes") || "none")}</div>`;
     const labCard = `<div class="card" style="margin-top:14px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Lab results · ${PH[ph]}</h3>
         <span class="muted" style="font-size:12px">${esc(v("laboratory_name") || "laboratory not entered")} · received ${dayText(v("received_on"))} · reported ${dayText(v("reported_on"))}</span>
-        <span style="margin-left:auto;display:flex;gap:8px">${cert ? `<button type="button" class="dbtn" data-dfview="${ph}:${cert.id}">Open certificate (PDF)</button>` : '<span class="muted" style="font-size:12px">no certificate attached</span>'}${isLocked(a) ? "" : deBtn(editHash(a.id, "lab", ph), lab ? "Edit lab results" : "Enter lab results")}</span></div>${labHtml}</div>`;
+        <span style="margin-left:auto;display:flex;gap:8px">${cert ? `<button type="button" class="dbtn" data-dfview="${ph}:${cert.id}">Open certificate (PDF)</button>` : '<span class="muted" style="font-size:12px">no certificate attached</span>'}${isLocked(a) || !editOwn(a, "lab", ph) ? "" : deBtn(editHash(a.id, "lab", ph), lab ? "Edit lab results" : "Enter lab results")}</span></div>${labHtml}</div>`;
     const showZ = prefGet("wccd.showEmptyGroups") === "1";
     return `${strip}<div style="margin-top:14px"><label class="dzsw"><input type="checkbox" id="dsShowZ"${showZ ? " checked" : ""}><i></i>Show groups with no organisms</label></div>
       <div class="dsp-g2 even dzwrap${showZ ? " showz" : ""}" style="margin-top:10px">${dsSample(a, ph, "down", mx)}${dsSample(a, ph, "up", mx)}</div>${labCard}<div id="dsViewer"></div>`;
@@ -3333,14 +3335,14 @@
   function dsFiles(a) {   // B24: attach (drop or choose, then review) and remove (confirm in place) without the classic view
     const sec = (ph) => { const P = a[ph];
       if (!P) return `<div class="card"><h3>${PH[ph]}</h3><p class="muted">No ${PH[ph].toLowerCase()} record yet.</p></div>`;
-      const M = P.main.L, err = svc[ph].error || M.filesError, canAdd = !svc[ph].error && M.def.hasAttachments;
+      const M = P.main.L, err = svc[ph].error || M.filesError, mine = partOwn(a, ph), canAdd = !svc[ph].error && M.def.hasAttachments && mine;
       return `<div class="card"><h3>${PH[ph]}</h3>${err ? `<p class="muted">${esc(err)}</p>` : ""}${P.files.length ? `<table class="dftbl">${P.files.map((f) => `<tr><td>${esc(f.name)}${isCert(f) ? ' <span class="dcert">lab certificate</span>' : ""}</td><td class="muted">${fileKind(f)}</td><td class="muted" style="text-align:right">${fmtSize(f.size)}</td>
           <td style="text-align:right;white-space:nowrap"><button type="button" class="dbtn" data-dfview="${ph}:${f.id}">View</button> <button type="button" class="dbtn" data-dfdl="${ph}:${f.id}">Download</button>${canAdd && !isLocked(a) ? ` <button type="button" class="dbtn dfrm" data-dfrm="${ph}:${f.id}">Remove</button>` : ""}</td></tr>
           <tr class="dfrow-x" data-dfconf="${ph}:${f.id}" hidden><td colspan="4"><div class="dfconf"><b>Remove “${esc(f.name)}” from the ${PH[ph]} record?</b><span class="muted">The file is deleted from the survey; this cannot be undone in the app. Download it first if you need a copy.</span>
             <div class="dfc-b"><span class="dfc-st" data-dfst="${ph}:${f.id}" aria-live="polite"></span><button type="button" class="dbtn" data-dfkeep="${ph}:${f.id}">Keep it</button><button type="button" class="dbtn dfdel" data-dfdel="${ph}:${f.id}">Remove file</button></div></div></td></tr>`).join("")}</table>` : '<p class="muted" style="font-size:13px">No files attached yet.</p>'}
         ${canAdd ? `<div class="dfdrop" data-dfdrop="${ph}"><div class="ic" aria-hidden="true">⇪</div><b>Drop a file here</b> or <button type="button" class="dflink" data-dfpick="${ph}">choose a file</button><input type="file" id="dfIn-${ph}" accept="${FILE_ACCEPT}" hidden>
             <div class="muted" style="font-size:11.5px;margin-top:4px">PDF, Excel/CSV, JPG or PNG · up to 25 MB</div></div><div class="dfstage" id="dfStage-${ph}" hidden></div>`
-          : !svc[ph].error ? '<p class="muted" style="font-size:12px">This survey\'s layer does not accept attached files.</p>' : ""}</div>`; };
+          : !mine ? "" : !svc[ph].error ? '<p class="muted" style="font-size:12px">This survey\'s layer does not accept attached files.</p>' : ""}</div>`; };
     return `<div style="margin-bottom:12px"><span class="muted" style="font-size:13px">Files attached to the Pre- and Post-construction records. A PDF marked “lab certificate” also shows in the Survey123 form's “Upload Document Here” question.</span></div>
       <div class="dsp-g2 even" style="margin-top:0">${sec("pre")}${sec("post")}</div><div id="dsViewer"></div>`;
   }
@@ -3372,7 +3374,7 @@
       try { await loadAll(); } catch { /* keep the old data */ } }
   }
   const dfileUpload = (a, ph, fl, kind) => async (progress) => { const P = a[ph];
-    progress(`Uploading ${fl.name} (${fmtSize(fl.size)})…`);
+    guardPart(a, ph); progress(`Uploading ${fl.name} (${fmtSize(fl.size)})…`);
     const fd = new FormData(); fd.append("attachment", fl, fl.name); fd.append("f", "json"); fd.append("keywords", kind === "cert" ? CERT_KEY : OTHER_KEY);
     const r = (await req(`${P.main.L.url}/${P.oid}/addAttachment`, { method: "post", body: fd })).data, ar = r && r.addAttachmentResult;
     if (r && r.error) throw new Error(r.error.message || "the upload was refused");
@@ -3383,7 +3385,7 @@
     if (got.size !== fl.size) throw new Error(`the stored file is ${got.size} bytes, the original ${fl.size}`);
     return `${fl.name} attached to the ${PH[ph]} record and verified (${fmtSize(fl.size)})`; };
   const dfileRemove = (a, ph, f) => async (progress) => {
-    progress(`Removing ${f.name}…`);
+    guardPart(a, ph); progress(`Removing ${f.name}…`);
     const r = (await req(`${a[ph].main.L.url}/${a[ph].oid}/deleteAttachments`, { method: "post", query: { f: "json", attachmentIds: String(f.id) } })).data;
     if (r && r.error) throw new Error(r.error.message || "the removal was refused");
     const d = (r && r.deleteAttachmentResults || [])[0]; if (!d || !d.success) throw new Error((d && d.error && d.error.description) || "the removal was refused");
@@ -3480,9 +3482,49 @@
 
   // ---------------- B31: complete sites are locked; "Unlock to correct…" opens one site until you leave it or reload ----------------
   const dlock = { id: null, ask: null };   // id: the site unlocked now (memory only, so a reload locks it again); ask: the site whose warning is open
-  const isLocked = (a) => !!a && a.status === "done" && dlock.id !== a.id;
-  function dlockLine(a) {
-    if (!a || a.status !== "done") return "";
+  // B34: the form views let editors change only the records they created, so a site entered by someone else is view only here.
+  const VIEWONLY = "entered by another user: view, print and export only";
+  const fullEdit = () => isOwner() || ((portalUser && portalUser.privileges) || []).includes("features:user:fullEdit");   // the role's "Edit with full control"
+  const meLow = () => String((portalUser && portalUser.username) || "").trim().toLowerCase();
+  function ownRow(L, row) {
+    if (fullEdit()) return true;
+    const f = L.def.editFieldsInfo && L.def.editFieldsInfo.creatorField;
+    if (!f) return !Object.values(MAIN).includes(L.name);   // a sample or taxa table without a creator field follows its main record
+    const c = String(att(L, row, f) || "").trim().toLowerCase(); return !!c && c === meLow();
+  }
+  const siteOwn = (a) => fullEdit() || !!(a && a.pre && ownRow(a.pre.main.L, a.pre.main.row));   // the creator of the Pre main record decides
+  const partOwn = (a, k) => siteOwn(a) && (k === "lab" ? !a.lab || ownRow(a.lab.L, a.lab.row) : !a[k] || ownRow(a[k].main.L, a[k].main.row));
+  const editOwn = (a, kind, ph) => partOwn(a, ph) && (kind !== "lab" || partOwn(a, "lab"));   // the lab form also writes on the phase record
+  function allOwn(a, keys = ["pre", "post", "lab"]) { if (fullEdit()) return true; if (!siteOwn(a)) return false; const r = siteRecords(a); return keys.every((k) => r[k].every((x) => ownRow(x.L, x.row))); }
+  const guardPart = (a, ph) => { if (!partOwn(a, ph)) throw new Error(`the ${PH[ph]} record of ${a.id} was ${VIEWONLY}`); };
+  const guardAll = (a, keys) => { if (!allOwn(a, keys)) throw new Error(`some records of ${a.id} were ${VIEWONLY}`); };
+  function guardSave(changes) {   // every save passes here before anything is sent
+    if (fullEdit()) return;
+    const no = (what) => { throw new Error(`${what} was ${VIEWONLY}. Nothing was saved`); };
+    const recs = model.flatMap((a) => { const r = siteRecords(a); return ["pre", "post", "lab"].flatMap((k) => r[k].map((x) => ({ ...x, a, k }))); });
+    const batch = new Set(changes.filter((c) => c.op === "add" && c.gid).map((c) => normId(c.gid)));
+    for (const c of changes) {
+      if (c.op !== "add") { const r = recs.find((x) => x.k === c.svc && x.L.name === c.L.name && x.row.attributes[x.L.def.objectIdField] === c.oid);
+        if (!r || !siteOwn(r.a) || !ownRow(r.L, r.row)) no(c.label); continue; }
+      const pk = Object.keys(c.set).find((k) => /^parentglobalid$/i.test(k));
+      if (pk) { const g = normId(c.set[pk]); if (batch.has(g)) continue;   // a new sample of a new record in the same save
+        const r = recs.find((x) => x.k === c.svc && normId(att(x.L, x.row, "globalid")) === g); if (!r || !partOwn(r.a, r.k)) no(r ? `the ${PH[r.k]} record of ${r.a.id}` : c.label); continue; }
+      const f = c.L.fields.projectid || c.L.fields.project_id, id = String((f && c.set[f]) || "").trim().toUpperCase(), a = model.find((x) => x.id.toUpperCase() === id);
+      if (!id || (a ? !siteOwn(a) : c.svc !== "pre")) no(a ? `site ${a.id}` : c.label);   // a new Post or Lab record belongs to a site of your own
+    }
+  }
+  function dviewLine(a) {
+    if (fullEdit()) return "";
+    const line = (t, sub) => `<div class="dlock" role="status"><span class="ic" aria-hidden="true">👁</span><div class="tx"><b>${t}</b>${sub ? `<small>${sub}</small>` : ""}</div></div>`;
+    if (!siteOwn(a)) return line("E" + VIEWONLY.slice(1));
+    if (allOwn(a)) return "";
+    const parts = [!partOwn(a, "post") && "Post-construction", !partOwn(a, "lab") && "Lab results"].filter(Boolean);
+    return line(`${parts.length ? parts.join(" and ").replace("and Lab", "and lab") : "Some records"} ${VIEWONLY}`, "Changing the site ID and deleting are off too, because they would need to change those records.");
+  }
+  const isLocked = (a) => !!a && (!siteOwn(a) || (a.status === "done" && dlock.id !== a.id));
+  function dlockLine(a) { return !a ? "" : !siteOwn(a) ? dviewLine(a) : dviewLine(a) + dlockOnly(a); }   // B34: the view-only line, then the lock
+  function dlockOnly(a) {
+    if (a.status !== "done") return "";
     if (dlock.id === a.id) return `<div class="dlock open" role="status"><span class="ic" aria-hidden="true">🔓</span><div class="tx"><b>Unlocked for corrections · locks again when you leave this site</b></div><button type="button" data-dlock="lock">Lock it now</button></div>`;
     if (dlock.ask === a.id) return `<div class="dlock-ask" role="alertdialog" aria-label="Unlock this site"><b style="font-size:14px">Unlock ${esc(a.id)} to correct it?</b>
       <ul><li>This site is complete. Changes may make it incomplete again and change its figures.</li><li>Reports already printed or sent will no longer match the data.</li>
@@ -3505,7 +3547,7 @@
   function dashDirty() { if (!dedit) return false; return dedit.kind === "taxa" ? Object.values(dedit.sides).some((x) => JSON.stringify(x.vals) !== x.orig) : JSON.stringify(dedit.vals) !== dedit.orig; }
   const editHash = (id, kind, ph, sd) => `#/dash/site/${encodeURIComponent(id)}/edit/${kind}/${ph}${sd ? "/" + sd : ""}`;
   const deBtn = (href, label) => `<a class="dbtn acc" href="${href}">${label}</a>`;
-  const dPtLinks = (a) => isLocked(a) ? "" : ["pre", "post"].filter((ph) => a[ph]).map((ph) => `<a class="dbtn" href="${editHash(a.id, "loc", ph)}">Edit ${PH[ph].split("-")[0]} points</a>`).join("");   // B28: the dashboard location editor
+  const dPtLinks = (a) => isLocked(a) ? "" : ["pre", "post"].filter((ph) => a[ph] && partOwn(a, ph)).map((ph) => `<a class="dbtn" href="${editHash(a.id, "loc", ph)}">Edit ${PH[ph].split("-")[0]} points</a>`).join("");   // B28: the dashboard location editor
   const taxaStart = (s, nameOk) => {   // nameOk: the Lab layer has this sample's name field (B16)
     const counts = {}; for (let n = 1; n <= 99; n++) counts[n] = s.counts[n] ? String(s.counts[n]) : "";
     return { counts, other: s.other ? String(s.other) : "", otherHils: s.otherHils ? String(s.otherHils) : "", ...(nameOk ? { otherName: s.otherName || "" } : {}) }; };
@@ -3923,15 +3965,16 @@
     if (!DFIX.some((t) => t[0] === tool)) tool = idBad ? "id" : comidFlag && (a.pre || a.post) ? "comid" : "id";
     if (tool === "other") tool = "id";   // Other taxa opens the taxa editor; it has no panel of its own
     if (tool === "stage" && !a.post) tool = "id";   // B31: only a site with a Post stage
+    const all = allOwn(a), off = { id: !all, comid: !partOwn(a, "pre") || !partOwn(a, "post"), stage: !allOwn(a, ["post", "lab"]), del: !all }, oc = (k) => (off[k] ? " dlk-off" : "");   // B34
     const href = (k) => `#/dash/site/${encodeURIComponent(a.id)}/fix/${k}`, badge = (t, c) => `<span class="dfx-badge" style="background:${c}">${t}</span>`;
     const list = `<nav class="dfx-list" aria-label="Corrections">
-        <a class="dfx-item${tool === "id" ? " on" : ""}" href="${href("id")}"><b>Change the site ID${idBad ? badge("fix", "#F2B33D") : ""}</b><span class="muted">${esc(a.id)} · replaces it in every record of the site</span></a>
-        ${a.pre || a.post ? `<a class="dfx-item${tool === "comid" ? " on" : ""}" href="${href("comid")}"><b>Check the stream ID (COMID)${comidFlag ? badge("check", "#F2B33D") : ""}</b><span class="muted">Compares the stored Stream ID with the segment nearest the downstream point</span></a>` : ""}
+        <a class="dfx-item${tool === "id" ? " on" : ""}${oc("id")}" href="${href("id")}"><b>Change the site ID${idBad ? badge("fix", "#F2B33D") : ""}</b><span class="muted">${esc(a.id)} · replaces it in every record of the site</span></a>
+        ${a.pre || a.post ? `<a class="dfx-item${tool === "comid" ? " on" : ""}${oc("comid")}" href="${href("comid")}"><b>Check the stream ID (COMID)${comidFlag ? badge("check", "#F2B33D") : ""}</b><span class="muted">Compares the stored Stream ID with the segment nearest the downstream point</span></a>` : ""}
         <div class="dfx-item"><b>Review “Other Taxa”${othNeed ? badge(othNeed, "#C8E35A") : ""}</b><span class="muted">${oth.length ? `${oth.length} sample${oth.length === 1 ? " has" : "s have"} other taxa. Opens the taxa editor on its Other taxa row (name, HILS, count) ↗` : "No sample has other taxa. Add one in the taxa editor's Other taxa row."}</span>
           ${oth.length ? `<div class="dfx-oth">${oth.map(({ ph, sd, s }) => `<button type="button" data-oth="${ph}:${sd}" title="${s.otherHils ? "HILS " + s.otherHils : "no HILS yet"}">${PH[ph].split("-")[0]} ${SD[sd].toLowerCase()}: ${s.other}${s.otherHils ? "" : " · no HILS"} ↗</button>`).join("")}</div>` : ""}</div>
         <div class="dfx-dz">DANGER ZONE</div>
-        ${a.post ? `<a class="dfx-item danger${tool === "stage" ? " on" : ""}" href="${href("stage")}"><b>Delete the post-construction stage</b><span class="muted">Post records, Post lab results and files, after a backup · the site stays</span></a>` : ""}
-        <a class="dfx-item danger${tool === "del" ? " on" : ""}" href="${href("del")}"><b>Delete this site</b><span class="muted">Every record and file, after a backup to your computer</span></a></nav>`;
+        ${a.post ? `<a class="dfx-item danger${tool === "stage" ? " on" : ""}${oc("stage")}" href="${href("stage")}"><b>Delete the post-construction stage</b><span class="muted">Post records, Post lab results and files, after a backup · the site stays</span></a>` : ""}
+        <a class="dfx-item danger${tool === "del" ? " on" : ""}${oc("del")}" href="${href("del")}"><b>Delete this site</b><span class="muted">Every record and file, after a backup to your computer</span></a></nav>`;
     const why = { id: ["Why change it?", "A typo in the ID entered in Survey123, or an ID the District reassigned. The Data check flags IDs that don't match the 4 letters + 4 digits pattern."],
       comid: ["About the Stream ID", `The COMID of the WCCD flowline segment at the downstream point, found on the record's stream within ${COMID_RADIUS} m. The old Survey123 form stored 99425020 for every record; the Data check flags it.`],
       stage: ["When to use it", "The Post sampling was entered for the wrong site, or must be redone from scratch. To fix a few values, use the editors instead. The backup file holds the whole stage; the administrator can put it back from the Backup page."],
@@ -3941,7 +3984,8 @@
         <aside class="card dfx-aside"><h3>${why[0]}</h3><div class="muted" style="font-size:12px;line-height:1.6">${why[1]}</div></aside></div></main>`;
     dashWire();
     document.querySelectorAll("#dash [data-oth]").forEach((b) => b.onclick = () => { const [ph, sd] = b.dataset.oth.split(":"); dash.openTab = "OTHER"; location.hash = editHash(a.id, "taxa", ph, sd); });
-    if (tool === "id") dfixId(a); else if (tool === "comid") dfixComid(a); else if (tool === "stage") dfixStage(a); else dfixDel(a);
+    if (off[tool]) $("dfxP").innerHTML = `<div class="dsec">${esc(DFIX.find((t) => t[0] === tool)[1])}</div><div class="dfnote" style="padding-top:0">This is off, because it would need to change records entered by another user. Ask the administrator (${esc(CFG.admin)}) if it is needed.</div>`;
+    else if (tool === "id") dfixId(a); else if (tool === "comid") dfixComid(a); else if (tool === "stage") dfixStage(a); else dfixDel(a);
   }
   const dfixBar = (st) => `<div class="dsave" role="group" aria-label="Save or cancel"><span class="dsave-st" id="dfxSt" aria-live="polite">${st}</span><button type="button" class="dbtn" id="dfxCancel">Cancel</button><button type="button" class="btnp" id="dfxReview" disabled>Review and save</button></div>`;
   function dfixId(a) {
@@ -4050,6 +4094,7 @@
     const go = $("tGo"), cancel = $("tCancel"), st = $("toolStatus"), progress = (t) => { st.innerHTML = '<span class="spin"></span>' + esc(t); };
     go.disabled = true; cancel.disabled = true; $("delId").disabled = true; let step = "";
     try {
+      guardAll(a, ["post", "lab"]);   // B34
       // 1. backup of the stage: the Post records, the whole Lab record (its Post values are put back on a restore) and the Post files
       progress("Reading the attached files for the backup…");
       const backup = { app: "WCCD Watershed Monitoring", build: BUILD, kind: "stage", stage: "post", site: a.id, stream: a.stream, savedAt: new Date().toISOString(), savedBy: portalUser ? portalUser.username : "",
@@ -4505,7 +4550,7 @@
         done.push(nm);
       } catch (err) { console.error(err); fails.push(`${nm} (${mask(err.message || err)})`); } }
     if (!fails.length) { markLocalBackup(); st.innerHTML = `<span class="ok">✓ Saved three geodatabases (${esc(done.join(", "))}) to your downloads.</span>`; dbkNagRefresh(); }
-    else st.innerHTML = `<span class="bad">Not saved: ${esc(fails.join("; "))}.</span>${done.length ? `<br>Saved: ${esc(done.join(", "))}.` : ""}<br><span class="muted">Geodatabase downloads need the layer's “Sync” setting. The full backup file works without it, and the monthly notebook makes geodatabases in ArcGIS Online.</span>`;
+    else st.innerHTML = `<span class="bad">Not saved: ${esc(fails.join("; "))}.</span>${done.length ? `<br>Saved: ${esc(done.join(", "))}.` : ""}<br><span class="muted">Geodatabase downloads need the layer's “Allow others to export to different formats” setting. The full backup file works without it, and the monthly notebook makes geodatabases in ArcGIS Online.</span>`;
     btn.disabled = false;
   }
   // The records of one site from a backup file, as new rows that keep their GlobalIDs (so samples and taxa rows stay linked).
@@ -4794,6 +4839,7 @@
         ["The site page tabs", "<b>Overview</b> (rings, EPT, key lab tests, stages, flags and corrections), <b>Pre-construction</b> and <b>Post-construction</b> (the two sample cards and the lab results), <b>Map</b> and <b>Files</b>."],
         ["Groups with no organisms", "On the Pre and Post tabs they are hidden; <b>Show groups with no organisms</b> shows them, faded. The app remembers your choice."],
         ["Changes made elsewhere", "Every minute, and when you come back to the browser tab, the app checks whether anyone changed the data (in another browser, another account or Survey123). If so, the page updates by itself and a green “Updated” note shows for a moment. While you are editing or have unsaved changes, an amber “Someone else changed the data” line shows instead; it refreshes once you save or leave the page, or click <b>Refresh now</b>."],
+        ["Sites entered by someone else", "You can edit the sites you created. A site entered by another user shows <b>👁 View only</b> in the progress table and a grey line on its page: you can view, print, export and back it up, but not change it. On your own site, a Post-construction or lab part entered by someone else is view only too, and changing the site ID or deleting is off. The administrator and data managers can edit every site."],
         ["Complete sites are locked", "When all 6 stages are entered, the site is <b>Complete</b> and locked (🔒 on the site page and in the progress table): the edit buttons, Corrections and Remove file are hidden, so the finished data can't change by accident. Reports and attaching files still work. To correct something, click <b>Unlock to correct…</b>, read the warning and click <b>Unlock this site</b>. It locks again when you leave the site, reload the page, or click <b>Lock it now</b>."]] },
     { k: "taxa", t: "Entering taxa counts", go: ["#/dash/sites", "Go to the sites"], intro: "Counts for one sample at a time, laid out by taxa group like the WCCD sheet. Nothing is stored until you review and confirm.",
       steps: [["Open the editor", "On a site page, open the Pre- or Post-construction tab and click <b>Edit taxa counts</b> on the downstream or upstream card."],
@@ -4899,7 +4945,7 @@
     else if (sub === "explore") { dashMapFree(); if (dash.lastSub !== "explore") dxReset(); if (DXV.some((x) => x[0] === parts[2])) dx.view = parts[2]; dashExplore(); }   // #/dash/explore/<view> opens that view
     else if (sub === "sites") dashSites();
     else if (sub === "site" && parts[3] === "edit") { dashMapFree(); const a = model.find((x) => x.id === decodeURIComponent(parts[2] || ""));
-      if (a && isLocked(a)) dashLockedPage(a); else if (a) dashEdit(a, parts[4], parts[5], parts[6]); else dashSite(decodeURIComponent(parts[2] || ""), "overview"); }
+      if (a && (isLocked(a) || (PH[parts[5]] && !editOwn(a, parts[4], parts[5])))) dashLockedPage(a); else if (a) dashEdit(a, parts[4], parts[5], parts[6]); else dashSite(decodeURIComponent(parts[2] || ""), "overview"); }
     else if (sub === "backup") { dashMapFree(); dashBackup(); }   // B29: every editor (restore: owner only)
     else if (sub === "help") { dashMapFree(); dashHelp(parts[2]); }   // B27
     else if (sub === "site" && parts[3] === "startpost") { dashMapFree(); dedit = null; const a = model.find((x) => x.id === decodeURIComponent(parts[2] || ""));   // B24
